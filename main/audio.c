@@ -103,7 +103,22 @@ static bool save(void){
     if(detached||!library){xSemaphoreGive(prefs_lock);return true;}
     pearl_state s=pearl_audio_state();
     bool ok=pearl_media_progress_save(library,s.track,s.milliseconds,s.completed);
-    if(prefs_open&&(persisted_track!=s.track||persisted_volume!=s.volume)){nvs_set_i32(prefs,"volume",s.volume);if(s.track>=0&&(unsigned)s.track<library->track_count)nvs_set_str(prefs,"track",library->tracks[s.track].path);if(nvs_commit(prefs)!=ESP_OK)ok=false;else{persisted_track=s.track;persisted_volume=s.volume;}}
+    if(prefs_open&&(persisted_track!=s.track||persisted_volume!=s.volume)){
+        esp_err_t result=nvs_set_i32(prefs,"volume",s.volume);
+        if(result==ESP_OK&&pearl_track_playable(library,s.track)){
+            const media_item *item=pearl_media_item(library,s.track);
+            const char *selection=library->tracks[s.track].path;
+            char item_key[sizeof(":item:")+64];
+            if(item&&media_kind_resumes(item->kind)){
+                snprintf(item_key,sizeof(item_key),":item:%s",item->id);
+                selection=item_key;
+            }
+            result=nvs_set_str(prefs,"track",selection);
+        }
+        if(result==ESP_OK)result=nvs_commit(prefs);
+        if(result!=ESP_OK)ok=false;
+        else{persisted_track=s.track;persisted_volume=s.volume;}
+    }
     xSemaphoreGive(prefs_lock);
     if(!ok)error("Cannot save listening place. Check card space.");
     return ok;
@@ -123,6 +138,23 @@ static void select_position(pearl_state *s,int track,bool resume,bool play) {
         s->milliseconds=position;s->seconds=position/1000;
     }
     playback_epoch++;
+}
+/* Spoken filenames change with each rendition. Restore the stable item, then
+ * let its card bookmark locate the current segment. Older installs saved paths. */
+static void restore_selection(pearl_state *s){
+    char selection[PEARL_PATH];
+    size_t size=sizeof(selection);
+    if(!prefs_open||nvs_get_str(prefs,"track",selection,&size)!=ESP_OK)return;
+    bool by_item=!strncmp(selection,":item:",6);
+    for(unsigned i=0;i<library->track_count;i++){
+        if(!pearl_track_playable(library,i))continue;
+        const media_item *item=pearl_media_item(library,i);
+        if(by_item){
+            if(!item||!media_kind_resumes(item->kind)||library->tracks[i].media_segment||strcmp(selection+6,item->id))continue;
+        }else if(strcmp(selection,library->tracks[i].path))continue;
+        select_position(s,i,true,false);
+        return;
+    }
 }
 static void seek_position(pearl_state *s,uint32_t position) {
     if(!pearl_track_playable(library,s->track))return;
@@ -148,7 +180,7 @@ static void command_apply(command c){
     if(c.kind==PLAY && pearl_track_playable(library,c.value)){active_collection=-1;select_position(&s,c.value,true,true);}
     else if(c.kind==COLLECTION){unsigned index=c.value,position=c.position;if(index<library->collection_count&&position<library->collections[index].count){active_collection=index;collection_position=position;select_position(&s,library->collections[index].tracks[position],true,true);for(unsigned n=0;n<library->collections[index].count;n++)if(library->collections[index].tracks[n]==(unsigned)s.track)collection_position=n;}}
     else if(c.kind==DETACH){if(!save())return;detached=true;detach_signaled=false;playback_epoch++;s.paused=true;}
-    else if(c.kind==ATTACH){xSemaphoreTake(prefs_lock,portMAX_DELAY);library=pending_library;active_collection=-1;select_position(&s,-1,false,false);char path[PEARL_PATH];size_t size=sizeof(path);if(prefs_open&&nvs_get_str(prefs,"track",path,&size)==ESP_OK)for(unsigned i=0;i<library->track_count;i++)if(pearl_track_playable(library,i)&&!strcmp(path,library->tracks[i].path)){select_position(&s,i,true,false);break;}publish(s);detached=false;xSemaphoreGive(prefs_lock);}
+    else if(c.kind==ATTACH){xSemaphoreTake(prefs_lock,portMAX_DELAY);library=pending_library;active_collection=-1;persisted_track=-2;select_position(&s,-1,false,false);restore_selection(&s);publish(s);detached=false;xSemaphoreGive(prefs_lock);}
     else if(c.kind==TOGGLE){if(s.track<0&&library->track_count)select_position(&s,pearl_next(library,-1,1),true,false);if(s.track<0){publish(s);return;}if(s.completed)seek_position(&s,0);s.paused=!s.paused;}
     else if(c.kind==STEP){int track;if(active_collection>=0){collection_position=pearl_collection_step(library,active_collection,collection_position,c.value);track=collection_position>=0?(int)library->collections[active_collection].tracks[collection_position]:-1;}else track=pearl_next(library,s.track,c.value);select_position(&s,track,true,!s.paused);}
     else if(c.kind==SEEK){int64_t target=(int64_t)s.milliseconds+(int64_t)c.value*1000;seek_position(&s,target<0?0:target>UINT32_MAX?UINT32_MAX:(uint32_t)target);}
@@ -242,7 +274,7 @@ static bool decode(const char *path,int current){
     mp3dec_ex_close(decoder);free(decoder);fclose(f);return eof;
 }
 static void task(void *arg){
-    if(nvs_open("pearl",NVS_READWRITE,&prefs)==ESP_OK){prefs_open=true;int32_t v;pearl_state s=pearl_audio_state();if(nvs_get_i32(prefs,"volume",&v)==ESP_OK)s.volume=pearl_volume(v,0,PEARL_VOLUME_MAX);char p[PEARL_PATH];size_t n=sizeof(p);if(nvs_get_str(prefs,"track",p,&n)==ESP_OK)for(unsigned i=0;i<library->track_count;i++)if(pearl_track_playable(library,i)&&!strcmp(p,library->tracks[i].path)){select_position(&s,i,true,false);break;}publish(s);}
+    if(nvs_open("pearl",NVS_READWRITE,&prefs)==ESP_OK){prefs_open=true;int32_t v;pearl_state s=pearl_audio_state();if(nvs_get_i32(prefs,"volume",&v)==ESP_OK)s.volume=pearl_volume(v,0,PEARL_VOLUME_MAX);restore_selection(&s);publish(s);}
     preferences_running=true;
     if(xTaskCreate(preference_task,"preferences",6144,NULL,1,NULL)!=pdPASS)preferences_running=false;
     esp_err_t e=dac_init();if(e){error("Audio hardware not ready. Check the board variant.");goto stopped;}

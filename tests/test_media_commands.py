@@ -15,8 +15,9 @@ code=r'''
 #define ESP_OK 0
 static pearl_library *library,*pending_library;
 static pearl_state state;
-static int active_collection=-1,collection_position,playback_epoch,prefs_lock,prefs;
+static int active_collection=-1,collection_position,playback_epoch,prefs_lock,prefs,persisted_track;
 static bool detached,detach_signaled,stopping,prefs_open,save_ok=true,missing_part;
+static const char *saved_selection;
 typedef struct{int kind,value,position;}command;
 enum{PLAY,TOGGLE,STEP,VOLUME,STOP,COLLECTION,DETACH,ATTACH,SEEK,SEEK_TO,CHAPTER};
 static pearl_state pearl_audio_state(void){return state;}
@@ -24,7 +25,11 @@ static void publish(pearl_state s){state=s;}
 static bool save(void){return save_ok;}
 static void xSemaphoreTake(int a,int b){(void)a;(void)b;}
 static void xSemaphoreGive(int a){(void)a;}
-static int nvs_get_str(int a,const char*b,char*c,size_t*d){(void)a;(void)b;(void)c;(void)d;return -1;}
+static int nvs_get_str(int a,const char*b,char*c,size_t*d){
+    (void)a;assert(!strcmp(b,"track"));
+    if(!saved_selection||strlen(saved_selection)>=*d)return -1;
+    strcpy(c,saved_selection);return ESP_OK;
+}
 static media_item items[2];static media_segment parts[2];static media_representation rep;
 static media_progress saved[2]={{.position_ms=75000},{.position_ms=23000}};
 const media_item *pearl_media_item(const pearl_library*l,int t){return t>=0&&(unsigned)t<l->track_count?l->tracks[t].media:NULL;}
@@ -37,6 +42,26 @@ code=code.replace('static pearl_state pearl_audio_state','pearl_state pearl_audi
 code+=a+b+r'''
 int main(void){pearl_track tracks[5]={0};pearl_library l={.tracks=tracks,.track_count=5};library=&l;items[0].kind=MEDIA_AUDIOBOOK;items[0].duration_ms=120000;items[1].kind=MEDIA_PODCAST;items[1].duration_ms=90000;media_chapter chapter={.start_ms=70000};items[0].chapters=&chapter;items[0].chapter_count=1;tracks[0].media=tracks[1].media=&items[0];tracks[1].media_segment=1;tracks[2].media=&items[1];tracks[3].media_owned=true;
  state=(pearl_state){.track=-1,.paused=true};select_position(&state,0,true,false);assert(state.track==1&&state.milliseconds==75000&&state.paused&&state.spoken);
+ const char *book_key=":item:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+ strcpy(items[0].id,book_key+6);
+ tracks[0].path="/music/new-edition-part-one.mp3";
+ tracks[1].path="/music/new-edition-part-two.mp3";
+ tracks[2].path="/music/podcast.mp3";
+ tracks[4].path="/music/song.mp3";
+ prefs_open=true;
+ pending_library=&l;
+ saved_selection=book_key;
+ command_apply((command){.kind=ATTACH});
+ assert(state.track==1&&state.milliseconds==75000&&state.paused&&state.spoken);
+ saved_selection=tracks[2].path;
+ command_apply((command){.kind=ATTACH});
+ assert(state.track==2&&state.milliseconds==23000&&state.paused&&state.spoken);
+ saved_selection=tracks[4].path;
+ command_apply((command){.kind=ATTACH});
+ assert(state.track==4&&!state.spoken&&state.paused);
+ saved_selection="/music/missing.mp3";
+ command_apply((command){.kind=ATTACH});
+ assert(state.track<0&&state.paused);
  missing_part=true;select_position(&state,0,true,true);assert(state.track<0&&state.paused&&strstr(state.error,"not on the card"));command_apply((command){.kind=TOGGLE});assert(state.track<0&&state.paused);missing_part=false;command_apply((command){.kind=PLAY,.value=2});assert(state.track==2&&state.milliseconds==23000&&!state.paused);
  command_apply((command){.kind=PLAY,.value=0});assert(state.track==1&&state.milliseconds==75000);
  state.paused=true;command_apply((command){.kind=SEEK,.value=-30});assert(state.track==0&&state.milliseconds==45000&&state.paused);
@@ -50,7 +75,7 @@ int main(void){pearl_track tracks[5]={0};pearl_library l={.tracks=tracks,.track_
  command_apply((command){.kind=VOLUME,.value=2});assert(state.volume==100);
  command_apply((command){.kind=VOLUME,.value=-102});assert(state.volume==0);
  save_ok=false;int track=state.track;command_apply((command){.kind=PLAY,.value=2});assert(state.track==track);
- puts("Production commands: boot paused, per-item resume, music fresh, split seek, chapters, completion restart, orphan rejection, failed-save guard pass");}
+ puts("Production commands: paused restore after rendition changes and from legacy paths, per-item resume, music fresh, split seek, chapters, completion restart, orphan rejection, failed-save guard pass");}
 '''
 # Library functions are linked as actual code; unrelated overlay dependency uses real shared objects.
 with tempfile.TemporaryDirectory(prefix='pearl-media-command.') as d:
