@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess,tempfile,os
 root=Path(__file__).resolve().parents[1]
 s=(root/'main/audio.c').read_text()
+save=s[s.index('static bool save(void)'):s.index('/* Select/resume')]
 a=s[s.index('static void select_position('):s.index('static void preference_task(')]
 b=s[s.index('static void command_apply('):s.index('static bool service(')]
 code=r'''
@@ -13,53 +14,65 @@ code=r'''
 #include <stdint.h>
 #define portMAX_DELAY 0
 #define ESP_OK 0
+typedef int esp_err_t;
 static pearl_library *library,*pending_library;
 static pearl_state state;
-static int active_collection=-1,collection_position,playback_epoch,prefs_lock,prefs,persisted_track;
+static int active_collection=-1,collection_position,playback_epoch,prefs_lock=1,prefs;
+static int persisted_track=-2,persisted_volume=-2;
 static bool detached,detach_signaled,stopping,prefs_open,save_ok=true,missing_part;
-static const char *saved_selection;
+static char saved_selection[PEARL_PATH];
 typedef struct{int kind,value,position;}command;
 enum{PLAY,TOGGLE,STEP,VOLUME,STOP,COLLECTION,DETACH,ATTACH,SEEK,SEEK_TO,CHAPTER};
 static pearl_state pearl_audio_state(void){return state;}
 static void publish(pearl_state s){state=s;}
-static bool save(void){return save_ok;}
+static void error(const char *message){state.paused=true;snprintf(state.error,sizeof(state.error),"%s",message);}
 static void xSemaphoreTake(int a,int b){(void)a;(void)b;}
 static void xSemaphoreGive(int a){(void)a;}
+static int nvs_set_i32(int a,const char*b,int32_t c){(void)a;(void)b;(void)c;return ESP_OK;}
+static int nvs_commit(int a){(void)a;return ESP_OK;}
+static int nvs_set_str(int a,const char*b,const char*c){
+    (void)a;assert(!strcmp(b,"track")&&strlen(c)<sizeof(saved_selection));
+    strcpy(saved_selection,c);return ESP_OK;
+}
 static int nvs_get_str(int a,const char*b,char*c,size_t*d){
     (void)a;assert(!strcmp(b,"track"));
-    if(!saved_selection||strlen(saved_selection)>=*d)return -1;
+    if(!saved_selection[0]||strlen(saved_selection)>=*d)return -1;
     strcpy(c,saved_selection);return ESP_OK;
 }
 static media_item items[2];static media_segment parts[2];static media_representation rep;
 static media_progress saved[2]={{.position_ms=75000},{.position_ms=23000}};
 const media_item *pearl_media_item(const pearl_library*l,int t){return t>=0&&(unsigned)t<l->track_count?l->tracks[t].media:NULL;}
 bool pearl_media_progress_load(const pearl_library*l,int t,media_progress*out){const media_item*i=pearl_media_item(l,t);if(!i)return false;*out=saved[i==&items[1]];return true;}
+bool pearl_media_progress_save(const pearl_library*l,int t,uint32_t p,bool c){(void)l;(void)t;(void)p;(void)c;return save_ok;}
 uint32_t pearl_media_start(const pearl_library*l,int t){return t==1&&pearl_media_item(l,t)==&items[0]?60000:0;}
 int pearl_media_locate(const pearl_library*l,int t,uint32_t p,uint32_t*out){(void)l;const media_item*i=pearl_media_item(l,t);if(i==&items[0]){if(missing_part&&p>=60000)return -1;*out=p>=60000?p-60000:p;return p>=60000?1:0;}*out=p;return t;}
 '''
 # player.h declares pearl_audio_state externally; retain matching external linkage.
 code=code.replace('static pearl_state pearl_audio_state','pearl_state pearl_audio_state')
-code+=a+b+r'''
+code+=save+a+b+r'''
 int main(void){pearl_track tracks[5]={0};pearl_library l={.tracks=tracks,.track_count=5};library=&l;items[0].kind=MEDIA_AUDIOBOOK;items[0].duration_ms=120000;items[1].kind=MEDIA_PODCAST;items[1].duration_ms=90000;media_chapter chapter={.start_ms=70000};items[0].chapters=&chapter;items[0].chapter_count=1;tracks[0].media=tracks[1].media=&items[0];tracks[1].media_segment=1;tracks[2].media=&items[1];tracks[3].media_owned=true;
  state=(pearl_state){.track=-1,.paused=true};select_position(&state,0,true,false);assert(state.track==1&&state.milliseconds==75000&&state.paused&&state.spoken);
  const char *book_key=":item:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
  strcpy(items[0].id,book_key+6);
- tracks[0].path="/music/new-edition-part-one.mp3";
- tracks[1].path="/music/new-edition-part-two.mp3";
+ tracks[0].path="/music/old-edition-part-one.mp3";
+ tracks[1].path="/music/old-edition-part-two.mp3";
  tracks[2].path="/music/podcast.mp3";
  tracks[4].path="/music/song.mp3";
  prefs_open=true;
+ assert(save()&&!strcmp(saved_selection,book_key));
+ tracks[0].path="/music/new-edition-part-one.mp3";
+ tracks[1].path="/music/new-edition-part-two.mp3";
  pending_library=&l;
- saved_selection=book_key;
  command_apply((command){.kind=ATTACH});
  assert(state.track==1&&state.milliseconds==75000&&state.paused&&state.spoken);
- saved_selection=tracks[2].path;
+ strcpy(saved_selection,tracks[2].path);
  command_apply((command){.kind=ATTACH});
  assert(state.track==2&&state.milliseconds==23000&&state.paused&&state.spoken);
- saved_selection=tracks[4].path;
+ strcpy(saved_selection,tracks[4].path);
  command_apply((command){.kind=ATTACH});
  assert(state.track==4&&!state.spoken&&state.paused);
- saved_selection="/music/missing.mp3";
+ assert(save()&&!strcmp(saved_selection,tracks[4].path));
+ strcpy(saved_selection,"/music/missing.mp3");
  command_apply((command){.kind=ATTACH});
  assert(state.track<0&&state.paused);
  missing_part=true;select_position(&state,0,true,true);assert(state.track<0&&state.paused&&strstr(state.error,"not on the card"));command_apply((command){.kind=TOGGLE});assert(state.track<0&&state.paused);missing_part=false;command_apply((command){.kind=PLAY,.value=2});assert(state.track==2&&state.milliseconds==23000&&!state.paused);
