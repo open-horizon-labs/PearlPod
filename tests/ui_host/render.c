@@ -31,7 +31,7 @@ int main(int argc,char **argv){assert(argc==2);lv_init();static lv_color_t draw[
  static pearl_collection collections[5];library.collections=collections;library.collection_count=3;for(int i=0;i<3;i++){collections[i].title=albums[i].title;collections[i].path=albums[i].path;collections[i].kind=PEARL_ALBUMS;collections[i].count=albums[i].count;collections[i].tracks=calloc(collections[i].count,sizeof(unsigned));for(unsigned j=0;j<collections[i].count;j++)collections[i].tracks[j]=albums[i].first+j;}
  pearl_ui_start();char path[512];snprintf(path,sizeof(path),"%s/boot.ppm",argv[1]);capture(path);
  assert(!lib&&!shutting_down&&!art_requests->count);assert(!strcmp(lv_label_get_text(heading),"Hello!"));assert(lv_obj_has_flag(nav,LV_OBJ_FLAG_HIDDEN));tap(340,420);assert(page==-2&&!lib);
- pearl_ui_ready(&library,"");assert(page==-1&&!lv_obj_has_flag(nav,LV_OBJ_FLAG_HIDDEN));snprintf(path,sizeof(path),"%s/browse.ppm",argv[1]);capture(path);page=0;render();snprintf(path,sizeof(path),"%s/tracks.ppm",argv[1]);capture(path);page=-3;render();snprintf(path,sizeof(path),"%s/playing.ppm",argv[1]);capture(path);
+ pearl_ui_ready(&library,"");assert(page==-1&&view==PEARL_ALBUMS&&!strcmp(lv_label_get_text(heading),"Music")&&!lv_obj_has_flag(nav,LV_OBJ_FLAG_HIDDEN));snprintf(path,sizeof(path),"%s/browse.ppm",argv[1]);capture(path);page=0;render();snprintf(path,sizeof(path),"%s/tracks.ppm",argv[1]);capture(path);page=-3;render();snprintf(path,sizeof(path),"%s/playing.ppm",argv[1]);capture(path);
  assert(lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
  pearl_ui_battery_update(3800);assert(!lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
  assert(lv_obj_get_style_bg_opa(battery_bars[2],0)==LV_OPA_COVER&&lv_obj_get_style_bg_opa(battery_bars[3],0)==LV_OPA_20);
@@ -78,6 +78,39 @@ int main(int argc,char **argv){assert(argc==2);lv_init();static lv_color_t draw[
  static unsigned book_tracks[]={0},podcast_tracks[]={1};static media_item episode={.title="An episode for the journey",.kind=MEDIA_PODCAST,.duration_ms=90000};tracks[1].media=&episode;
  collections[3]=(pearl_collection){.title="A journey home",.path="media:book",.kind=PEARL_AUDIOBOOKS,.count=1,.tracks=book_tracks};collections[4]=(pearl_collection){.title="Stories on the road",.path="media:show",.kind=PEARL_PODCASTS,.count=1,.tracks=podcast_tracks};library.collection_count=5;pearl_ui_ready(&library,"");
  assert(page==-4);lv_obj_update_layout(lv_scr_act());tap(200,145);assert(page==-1&&view==PEARL_AUDIOBOOKS&&browse_count==1);
+ // Exercise each combination, leaving empty groups behind as real removals can.
+ const pearl_view primary[]={PEARL_ALBUMS,PEARL_AUDIOBOOKS,PEARL_PODCASTS};
+ pearl_collection options[]={collections[0],collections[3],collections[4],{.kind=PEARL_PLAYLISTS}};
+ pearl_library available=library;available.collections=options;available.collection_count=4;
+ for(unsigned mask=0;mask<8;mask++){
+   unsigned count=0;
+   for(unsigned i=0;i<3;i++){options[i].count=(mask>>i)&1u;count+=options[i].count;}
+   pearl_ui_ready(&available,"");
+   assert(page==(count==1?-1:-4));
+   if(count==1){
+     assert(browse_count==1);
+     unsigned i=mask==1?0:mask==2?1:2;
+     assert(view==primary[i]&&!strcmp(lv_label_get_text(heading),view_names[primary[i]]));
+     if(mask==4){snprintf(path,sizeof(path),"%s/podcasts-only-startup.ppm",argv[1]);capture(path);}
+     tap(45,30);assert(page==-4);
+   }
+   lv_obj_update_layout(lv_scr_act());
+   assert(lv_obj_has_flag(back,LV_OBJ_FLAG_HIDDEN));
+   assert(lv_obj_get_child_cnt(body)==count+3);
+   unsigned row_index=0;
+   for(unsigned i=0;i<3;i++)if(mask&(1u<<i)){
+     assert(!strcmp(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(body,row_index),0)),view_names[primary[i]]));
+     row_index++;
+   }
+   assert(!strcmp(lv_label_get_text(lv_obj_get_child(lv_obj_get_child(body,count),0)),"Rescan card"));
+   if(mask==6){
+     snprintf(path,sizeof(path),"%s/spoken-library-startup.ppm",argv[1]);capture(path);
+     tap(200,145);assert(page==-1&&view==PEARL_PODCASTS);
+   }
+   tap(100,420);assert(page==(count==1?-1:-4));
+ }
+ pearl_ui_ready(&library,"");
+
  pearl_library books_only=library;books_only.collections=&collections[3];books_only.collection_count=1;
  pearl_ui_ready(&books_only,"");assert(page==-1&&view==PEARL_AUDIOBOOKS&&browse_count==1);
  snprintf(path,sizeof(path),"%s/books-only-startup.ppm",argv[1]);capture(path);
@@ -105,7 +138,14 @@ int main(int argc,char **argv){assert(argc==2);lv_init();static lv_color_t draw[
  state.completed=true;state.milliseconds=120000;snprintf(path,sizeof(path),"%s/audiobook-finished.ppm",argv[1]);capture(path);assert(strstr(lv_label_get_text(spoken_time),"Finished"));
  state.spoken=false;state.completed=false;tracks[0].media=NULL;tracks[1].media=NULL;library.collection_count=3;view=PEARL_ALBUMS;rebuild_browse();
  // Empty/missing-card startup is still navigable; it has no forced splash dwell.
- pearl_library empty={0};pearl_ui_ready(&empty,"Card not ready. Insert a FAT32 card and restart.");assert(page==-1&&!lv_obj_has_flag(nav,LV_OBJ_FLAG_HIDDEN));tick(NULL);assert(strstr(lv_label_get_text(status),"Card not ready"));
+ pearl_library empty={0};pearl_ui_ready(&empty,"");
+ assert(page==-4&&!strcmp(lv_label_get_text(heading),"Library")&&!lv_obj_has_flag(nav,LV_OBJ_FLAG_HIDDEN));
+ assert(!strcmp(lv_label_get_text(hint),"No media on this card."));
+ snprintf(path,sizeof(path),"%s/empty-library-startup.ppm",argv[1]);capture(path);
+ state.track=-1;tap(320,420);assert(page==-3);tick(NULL);assert(!strcmp(lv_label_get_text(heading),"No selection"));
+ tap(48,32);assert(page==-4);
+ lv_tick_inc(500);lv_timer_handler(); // Let the Back press transition finish before inspecting theme colors.
+ pearl_ui_ready(&empty,"Card not ready. Insert a FAT32 card and restart.");assert(page==-4);tick(NULL);assert(strstr(lv_label_get_text(status),"Card not ready")&&lv_obj_has_flag(hint,LV_OBJ_FLAG_HIDDEN));
  // Render both themes and both scene variants through the production lifecycle UI.
  for(unsigned seq=0;seq<4;seq++){
    reset_body();pearl_theme_load("theme-packs/Default",seq);pearl_ui_theme_ready();lifecycle_screen(false);shutting_down=true;

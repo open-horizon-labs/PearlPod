@@ -50,7 +50,7 @@ static unsigned battery_mv;
 static unsigned *track_offsets,*browse_ids,browse_count;
 static int *album_scroll,*track_scroll;
 static pearl_view view=PEARL_ALBUMS;
-static const char *view_names[]={"Albums","Artists","Folders","Playlists","Podcasts","Audiobooks"};
+static const char *view_names[]={"Music","Artists","Folders","Playlists","Podcasts","Audiobooks"};
 static const pearl_view library_order[]={PEARL_ALBUMS,PEARL_AUDIOBOOKS,PEARL_PODCASTS,PEARL_ARTISTS,PEARL_FOLDERS,PEARL_PLAYLISTS};
 static lv_obj_t *spoken_time,*spoken_bar;
 static lv_obj_t *speed_value,*speed_slower,*speed_faster;
@@ -102,17 +102,21 @@ static void wifi_connect(lv_event_t *e){pearl_network_connect();}
 static void wifi_off(lv_event_t *e){pearl_network_off();}
 static pearl_collection *group(void){return &lib->collections[page];}
 static void rebuild_browse(void){browse_count=0;for(unsigned i=0;i<lib->collection_count;i++)if(lib->collections[i].kind==view&&lib->collections[i].count)browse_ids[browse_count++]=i;album_offset=0;memset(album_scroll,0,(lib->collection_count/ALBUM_PAGE+1)*sizeof(*album_scroll));}
-static int library_landing(void){
-    bool music=false,books=false,podcasts=false;
+static unsigned available_views(void){
+    unsigned views=0;
     for(unsigned i=0;i<lib->collection_count;i++){
         const pearl_collection *collection=&lib->collections[i];
-        if(!collection->count)continue;
-        if(collection->kind==PEARL_AUDIOBOOKS)books=true;
-        else if(collection->kind==PEARL_PODCASTS)podcasts=true;
-        else if(collection->kind==PEARL_ALBUMS)music=true;
+        if(collection->count)views|=1u<<collection->kind;
     }
-    view=music||(!books&&!podcasts)?PEARL_ALBUMS:books?PEARL_AUDIOBOOKS:PEARL_PODCASTS;
-    return (unsigned)music+books+podcasts>1?-4:-1;
+    return views;
+}
+static int library_landing(void){
+    const unsigned primary=(1u<<PEARL_ALBUMS)|(1u<<PEARL_AUDIOBOOKS)|(1u<<PEARL_PODCASTS);
+    unsigned present=available_views()&primary;
+    if(!present||(present&(present-1)))return -4;
+    view=present==(1u<<PEARL_ALBUMS)?PEARL_ALBUMS:
+         present==(1u<<PEARL_AUDIOBOOKS)?PEARL_AUDIOBOOKS:PEARL_PODCASTS;
+    return -1;
 }
 static void choose_view(lv_event_t *e){view=(intptr_t)lv_event_get_user_data(e);rebuild_browse();page=-1;render();}
 static void rescan(lv_event_t *e){pearl_library_rescan();}
@@ -132,9 +136,17 @@ static void sync_action_click(lv_event_t *e){
     else if(s.complete&&lib){navigate(-4);}
     else pearl_sync_start();
 }
-static void go_albums(lv_event_t *e){navigate(-1);}
+static void go_browse(lv_event_t *e){
+    if(shutting_down||!lib)return;
+    save_place();
+    pearl_view previous=view;
+    page=library_landing();
+    if(page==-1&&view!=previous)rebuild_browse();
+    choosing_removal=false;
+    render();
+}
 static void go_now(lv_event_t *e){navigate(-3);}
-static void go_back(lv_event_t *e){navigate((page==-6||page==-8||page==-10)?-3:(page==-7||page==-5||page==-1)?-4:-1);}
+static void go_back(lv_event_t *e){if(page==-3){go_browse(e);return;}navigate((page==-6||page==-8||page==-10)?-3:(page==-7||page==-5||page==-1)?-4:-1);}
 static void open_album(lv_event_t *e){int target=(intptr_t)lv_event_get_user_data(e);if(target!=page)track_offset=track_offsets[target];navigate(target);}
 static void browse_page(int direction){
     save_place();if(page==-1){if(direction<0&&album_offset>=ALBUM_PAGE)album_offset-=ALBUM_PAGE;else if(direction>0&&album_offset+ALBUM_PAGE<browse_count)album_offset+=ALBUM_PAGE;else return;}
@@ -199,7 +211,7 @@ static void gesture(lv_event_t *e){
     if(page>=0&&dir==LV_DIR_RIGHT)navigate(-1);
     else if(page==-1)browse_page(dir==LV_DIR_LEFT?1:-1);
     else if(page>=0&&dir==LV_DIR_LEFT)browse_page(1);
-    else if(page==-3&&dir==LV_DIR_RIGHT)navigate(-1);
+    else if(page==-3&&dir==LV_DIR_RIGHT)go_browse(e);
 }
 static uint8_t *load_art(const art_request *r){
     uint8_t *p=NULL;
@@ -245,12 +257,21 @@ static void render(void){
     lv_obj_set_pos(status,18,367);lv_obj_set_size(status,424,20);lv_obj_clear_flag(hint,LV_OBJ_FLAG_HIDDEN);
     unsigned count=0;bool has_pages=false;
     if(page==-4){
-        lv_label_set_text(heading,"Library");lv_obj_set_pos(heading,96,12);lv_label_set_text(hint,"");lv_obj_clear_flag(back,LV_OBJ_FLAG_HIDDEN);
+        unsigned available=available_views();
+        lv_label_set_text(heading,"Library");lv_obj_set_pos(heading,96,12);
+        lv_label_set_text(hint,available?"":"No media on this card.");
+        unsigned y=0;
         for(unsigned i=0;i<sizeof(library_order)/sizeof(*library_order);i++){
             pearl_view kind=library_order[i];
-            button(body,kind==PEARL_ALBUMS?"Music":view_names[kind],0,i*60,424,52,choose_view,(void *)(intptr_t)kind);
+            if(!(available&(1u<<kind)))continue;
+            button(body,view_names[kind],0,y,424,52,choose_view,(void *)(intptr_t)kind);
+            y+=60;
         }
-        button(body,"Rescan card",0,360,424,60,rescan,NULL);button(body,"WiFi",0,432,424,60,wifi_open,NULL);button(body,"Sync now",0,504,424,60,sync_now,NULL);return;
+        button(body,"Rescan card",0,y,424,52,rescan,NULL);
+        button(body,"WiFi",0,y+60,424,52,wifi_open,NULL);
+        button(body,"Sync now",0,y+120,424,52,sync_now,NULL);
+        lv_obj_set_style_bg_color(lv_obj_get_child(nav,0),lv_color_hex(teal),0);
+        return;
     }else if(page==-7){
         lv_label_set_text(heading,"Sync library");lv_obj_set_pos(heading,96,12);lv_obj_clear_flag(back,LV_OBJ_FLAG_HIDDEN);
         lv_label_set_text(hint,"Only changed files are copied.");
@@ -262,10 +283,10 @@ static void render(void){
         sync_timing=label(body,"",0,198,424,&lv_font_montserrat_20);
         sync_action=button(body,"Start sync",0,236,424,64,sync_action_click,NULL);return;
     }else if(page==-5){
-        lv_label_set_text(heading,"WiFi");lv_obj_clear_flag(back,LV_OBJ_FLAG_HIDDEN);lv_obj_set_pos(heading,96,12);lv_label_set_text(hint,"Setup is for a grown-up. Music stays offline.");network_info=label(body,"WiFi is off",0,0,424,&lv_font_montserrat_20);lv_obj_set_height(network_info,88);lv_label_set_long_mode(network_info,LV_LABEL_LONG_WRAP);network_buttons[0]=button(body,"Set up WiFi",0,100,424,60,wifi_setup,NULL);network_buttons[1]=button(body,"Connect for diagnostics",0,172,424,60,wifi_connect,NULL);network_buttons[2]=button(body,"Turn WiFi off",0,244,424,60,wifi_off,NULL);return;
+        lv_label_set_text(heading,"WiFi");lv_obj_clear_flag(back,LV_OBJ_FLAG_HIDDEN);lv_obj_set_pos(heading,96,12);lv_label_set_text(hint,"Setup is for a grown-up.");network_info=label(body,"WiFi is off",0,0,424,&lv_font_montserrat_20);lv_obj_set_height(network_info,88);lv_label_set_long_mode(network_info,LV_LABEL_LONG_WRAP);network_buttons[0]=button(body,"Set up WiFi",0,100,424,60,wifi_setup,NULL);network_buttons[1]=button(body,"Connect for diagnostics",0,172,424,60,wifi_connect,NULL);network_buttons[2]=button(body,"Turn WiFi off",0,244,424,60,wifi_off,NULL);return;
     }else if(page==-1){
-        lv_label_set_text(heading,view_names[view]);lv_obj_clear_flag(back,LV_OBJ_FLAG_HIDDEN);lv_obj_set_pos(heading,96,12);lv_obj_set_width(heading,194);lv_label_set_text(hint,browse_count>3?"Swipe up to explore":view>=PEARL_PODCASTS?"Choose something to hear":"Choose your music");
-        if(!lib||!browse_count){label(body,view==PEARL_PODCASTS?"Your podcasts go here.":view==PEARL_AUDIOBOOKS?"Your books go here.":view==PEARL_PLAYLISTS?"Your playlists go here.":"Your music goes here.",0,25,420,&lv_font_montserrat_24);lv_obj_t *help=label(body,view>=PEARL_PODCASTS?"Choose podcasts or audiobooks on the library computer, then use Sync now.":view==PEARL_PLAYLISTS?"Add M3U, M3U8 or XSPF files to the music folder, then rescan.":"Add albums to the card's music folder, then rescan.",0,80,420,&lv_font_montserrat_20);lv_obj_set_height(help,100);lv_label_set_long_mode(help,LV_LABEL_LONG_WRAP);return;}
+        lv_label_set_text(heading,view_names[view]);lv_obj_clear_flag(back,LV_OBJ_FLAG_HIDDEN);lv_obj_set_pos(heading,96,12);lv_obj_set_width(heading,194);lv_label_set_text(hint,browse_count>3?"Swipe up to explore":"");
+        if(!browse_count){label(body,"No items in this view.",0,25,420,&lv_font_montserrat_24);return;}
         count=browse_count-album_offset;if(count>ALBUM_PAGE)count=ALBUM_PAGE;for(unsigned i=0;i<count;i++){unsigned index=browse_ids[album_offset+i];pearl_collection *c=&lib->collections[index];row(c->title,c->count,index,i*100,true);}
         has_pages=browse_count>ALBUM_PAGE;lv_obj_scroll_to_y(body,album_scroll[album_offset/ALBUM_PAGE],LV_ANIM_OFF);
         if(has_pages)lv_label_set_text(hint,"Swipe left / right for more");
@@ -322,8 +343,8 @@ static void render(void){
         lv_obj_set_pos(heading,96,14);lv_obj_set_width(heading,244);lv_label_set_text(heading,"Now playing");lv_obj_set_size(body,424,302);lv_obj_clear_flag(body,LV_OBJ_FLAG_SCROLLABLE);
         lyrics_button=button(body,"Lyrics",0,0,84,56,go_lyrics,NULL);lv_obj_add_flag(lyrics_button,LV_OBJ_FLAG_HIDDEN);
         art=lv_img_create(body);lv_img_set_src(art,theme_image(false));lv_obj_set_pos(art,92,0);lv_img_set_pivot(art,0,0);lv_img_set_zoom(art,240*256/theme_image(false)->header.w);
-        title=label(body,"Choose an album",0,248,424,&lv_font_montserrat_24);lv_label_set_long_mode(title,LV_LABEL_LONG_SCROLL_CIRCULAR);lv_obj_set_style_anim_speed(title,28,0);lv_obj_set_style_text_align(title,LV_TEXT_ALIGN_CENTER,0);
-        album_label=label(body,"Your music. Your world.",0,278,328,&lv_font_montserrat_16);lv_label_set_long_mode(album_label,LV_LABEL_LONG_SCROLL_CIRCULAR);lv_obj_set_style_anim_speed(album_label,24,0);
+        title=label(body,"Go back to choose something",0,248,424,&lv_font_montserrat_24);lv_label_set_long_mode(title,LV_LABEL_LONG_SCROLL_CIRCULAR);lv_obj_set_style_anim_speed(title,28,0);lv_obj_set_style_text_align(title,LV_TEXT_ALIGN_CENTER,0);
+        album_label=label(body,"",0,278,328,&lv_font_montserrat_16);lv_label_set_long_mode(album_label,LV_LABEL_LONG_SCROLL_CIRCULAR);lv_obj_set_style_anim_speed(album_label,24,0);
         lv_obj_set_pos(status,18,358);lv_obj_set_size(status,424,18);
         pearl_state current=pearl_audio_state();rendered_spoken=current.spoken;
         lv_label_set_text(lv_obj_get_child(lv_obj_get_child(transport,0),0),current.spoken?"-30s":LV_SYMBOL_PREV);
@@ -343,7 +364,7 @@ static void render(void){
     if(has_pages){lv_obj_clear_flag(page_prev,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(page_next,LV_OBJ_FLAG_HIDDEN);bool before=page==-1?album_offset>0:page==-8?chapter_offset>0:track_offset>0;const media_item *chapter_item=page==-8?pearl_media_item(lib,pearl_audio_state().track):NULL;bool after=page==-1?album_offset+count<browse_count:page==-8?chapter_item&&chapter_offset+count<chapter_item->chapter_count:track_offset+count<group()->count;
         if(before)lv_obj_clear_state(page_prev,LV_STATE_DISABLED);else lv_obj_add_state(page_prev,LV_STATE_DISABLED);if(after)lv_obj_clear_state(page_next,LV_STATE_DISABLED);else lv_obj_add_state(page_next,LV_STATE_DISABLED);
     }else if(page!=-3)lv_obj_set_width(heading,348);
-    // The album route is visibly selected only while browsing the album collection.
+    // Highlight Browse while choosing what to hear.
     lv_obj_set_style_bg_color(lv_obj_get_child(nav,0),lv_color_hex(page==-1?teal:yellow),0);
 }
 static void tick(lv_timer_t *timer){
@@ -357,7 +378,7 @@ static void tick(lv_timer_t *timer){
         lv_bar_set_value(sync_bar,s.percent,LV_ANIM_OFF);
         lv_label_set_text(lv_obj_get_child(sync_action,0),s.busy?"Cancel sync":s.complete?"Open library":"Start sync");
         char ready[64];snprintf(ready,sizeof(ready),"%u playlist%s saved",s.playlists_ready,s.playlists_ready==1?"":"s");
-        lv_label_set_text(hint,s.playlists_ready?ready:"Only changed songs are copied.");
+        lv_label_set_text(hint,s.playlists_ready?ready:"Only changed files are copied.");
     }
     if(!lib)return;
     pearl_state s=pearl_audio_state();show_speed(s.speed_percent);if(page!=-6&&s.track!=lyric_track&&lyrics.text){pearl_lyrics_free(&lyrics);lyric_track=-1;}char text[160];snprintf(text,sizeof(text),"Vol %d",s.volume);lv_label_set_text(volume_label,text);
@@ -365,7 +386,7 @@ static void tick(lv_timer_t *timer){
     if(page==-3&&title){
         if(s.spoken!=rendered_spoken){render();return;}
         if(s.track!=last_track){last_track=s.track;art_generation++;art_request pending;while(xQueueReceive(art_requests,&pending,0)==pdTRUE){}lv_img_cache_invalidate_src(&art_desc);free(art_pixels);art_pixels=NULL;if(s.track>=0&&(unsigned)s.track<lib->track_count){pearl_track *t=&lib->tracks[s.track];lv_label_set_text(title,t->title);if(t->lyrics&&!s.spoken)lv_obj_clear_flag(lyrics_button,LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(lyrics_button,LV_OBJ_FLAG_HIDDEN);lv_label_set_text(album_label,lib->albums[t->album].title);lv_img_set_src(art,theme_image(false));lv_img_set_pivot(art,0,0);lv_img_set_zoom(art,(s.spoken?120:240)*256/theme_image(false)->header.w);request_art(lib->albums[t->album].art[0]?lib->albums[t->album].art:t->path,-1);}}
-        lv_label_set_text(play_label,s.paused?LV_SYMBOL_PLAY:LV_SYMBOL_PAUSE);lv_obj_set_style_bg_color(lv_obj_get_parent(play_label),lv_color_hex(s.paused?yellow:teal),0);lv_label_set_text(heading,s.track<0?"Your music":s.paused?"Paused":"Now playing");
+        lv_label_set_text(play_label,s.paused?LV_SYMBOL_PLAY:LV_SYMBOL_PAUSE);lv_obj_set_style_bg_color(lv_obj_get_parent(play_label),lv_color_hex(s.paused?yellow:teal),0);lv_label_set_text(heading,s.track<0?"No selection":s.paused?"Paused":"Now playing");
         if(s.spoken&&spoken_time){const media_item *item=pearl_media_item(lib,s.track);if(item){lv_label_set_text(title,item->title);const char *context=item->artist;for(unsigned n=0;n<item->chapter_count;n++)if(s.milliseconds>=item->chapters[n].start_ms)context=item->chapters[n].title;lv_label_set_text(album_label,context);}
         char elapsed[24],duration[24];format_time(elapsed,sizeof(elapsed),s.milliseconds);format_time(duration,sizeof(duration),s.duration_ms);snprintf(text,sizeof(text),"%s / %s%s",elapsed,duration,s.completed?"  Finished":s.seeking?"  Seeking":"");lv_label_set_text(spoken_time,text);lv_bar_set_value(spoken_bar,s.duration_ms?(uint64_t)s.milliseconds*1000/s.duration_ms:0,LV_ANIM_OFF);lv_obj_add_flag(time_label,LV_OBJ_FLAG_HIDDEN);}
         else{snprintf(text,sizeof(text),"%u:%02u",(unsigned)(s.seconds/60),(unsigned)(s.seconds%60));lv_label_set_text(time_label,text);lv_obj_clear_flag(time_label,LV_OBJ_FLAG_HIDDEN);}
@@ -432,7 +453,7 @@ void pearl_ui_start(void){
     transport=lv_obj_create(screen);lv_obj_set_pos(transport,18,378);lv_obj_set_size(transport,424,76);lv_obj_set_style_bg_opa(transport,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(transport,0,0);lv_obj_set_style_pad_all(transport,0,0);lv_obj_clear_flag(transport,LV_OBJ_FLAG_SCROLLABLE);
     button(transport,LV_SYMBOL_PREV,0,4,112,68,prev,NULL);lv_obj_t *p=button(transport,LV_SYMBOL_PLAY,128,0,168,76,play,NULL);play_label=lv_obj_get_child(p,0);lv_obj_set_style_text_font(play_label,&lv_font_montserrat_28,0);button(transport,LV_SYMBOL_NEXT,312,4,112,68,next,NULL);
     time_label=label(screen,"0:00",356,338,86,&lv_font_montserrat_16);lv_obj_set_style_text_align(time_label,LV_TEXT_ALIGN_RIGHT,0);volume_label=label(screen,"Vol 20",356,18,86,&lv_font_montserrat_16);lv_obj_set_style_text_align(volume_label,LV_TEXT_ALIGN_RIGHT,0);
-    nav=lv_obj_create(screen);lv_obj_set_pos(nav,18,390);lv_obj_set_size(nav,424,64);lv_obj_set_style_bg_opa(nav,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(nav,0,0);lv_obj_set_style_pad_all(nav,0,0);lv_obj_clear_flag(nav,LV_OBJ_FLAG_SCROLLABLE);button(nav,LV_SYMBOL_LIST "  Browse",0,0,204,64,go_albums,NULL);button(nav,LV_SYMBOL_AUDIO "  Playing",220,0,204,64,go_now,NULL);
+    nav=lv_obj_create(screen);lv_obj_set_pos(nav,18,390);lv_obj_set_size(nav,424,64);lv_obj_set_style_bg_opa(nav,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(nav,0,0);lv_obj_set_style_pad_all(nav,0,0);lv_obj_clear_flag(nav,LV_OBJ_FLAG_SCROLLABLE);button(nav,LV_SYMBOL_LIST "  Browse",0,0,204,64,go_browse,NULL);button(nav,LV_SYMBOL_AUDIO "  Playing",220,0,204,64,go_now,NULL);
     hint=label(screen,"",18,367,424,&lv_font_montserrat_16);lv_obj_set_style_text_color(hint,lv_color_hex(teal),0);status=label(screen,"",18,367,424,&lv_font_montserrat_16);lv_obj_set_style_text_color(status,lv_color_hex(yellow),0);
     lv_obj_add_flag(back,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(page_prev,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(page_next,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(transport,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(time_label,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(volume_label,LV_OBJ_FLAG_HIDDEN);
     art_requests=xQueueCreate(ALBUM_PAGE+1,sizeof(art_request));art_results=xQueueCreate(ALBUM_PAGE+1,sizeof(art_result));xTaskCreate(art_task,"artwork",16384,NULL,1,NULL);lv_timer_create(tick,150,NULL);
@@ -440,7 +461,7 @@ void pearl_ui_start(void){
 }
 void pearl_ui_ready(pearl_library *l,const char *err){choosing_removal=false;pearl_lyrics_free(&lyrics);lyric_track=-1;free(track_offsets);free(track_scroll);free(album_scroll);free(browse_ids);lib=l;track_offsets=calloc(l->collection_count+1,sizeof(*track_offsets));track_scroll=calloc(l->collection_count+1,sizeof(*track_scroll));album_scroll=calloc(l->collection_count/ALBUM_PAGE+1,sizeof(*album_scroll));browse_ids=calloc(l->collection_count+1,sizeof(*browse_ids));if(!track_offsets||!track_scroll||!album_scroll||!browse_ids){page=-2;lib=NULL;show_battery();if(shutting_down)return;reset_body();lv_obj_add_flag(nav,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(transport,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(back,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(page_prev,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(page_next,LV_OBJ_FLAG_HIDDEN);lv_label_set_text(heading,"Library too large");lv_label_set_text(status,"Reduce the card library, then restart.");return;}int landing=library_landing();rebuild_browse();snprintf(startup_error,sizeof(startup_error),"%s",err?err:"");if(!startup_error[0]&&l->media_recovered)snprintf(startup_error,sizeof(startup_error),"Recovered previous library. Sync again.");if(!startup_error[0]&&l->skipped)snprintf(startup_error,sizeof(startup_error),"Skipped %u entries; check paths/playlists.",l->skipped);page=landing;render();}
 
-void pearl_ui_scanning(void){lv_obj_add_flag(battery,LV_OBJ_FLAG_HIDDEN);if(shutting_down){page=-2;lib=NULL;return;}save_place();page=-2;reset_body();lv_label_set_text(lv_obj_get_child(back,0),page==-1?LV_SYMBOL_LIST:LV_SYMBOL_LEFT);lv_obj_add_flag(transport,LV_OBJ_FLAG_HIDDEN);lv_label_set_text(heading,"Scanning card...");lv_label_set_text(hint,"Your music will be ready soon.");lv_label_set_text(status,"");lv_obj_add_flag(nav,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(back,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(page_prev,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(page_next,LV_OBJ_FLAG_HIDDEN);lib=NULL;}
+void pearl_ui_scanning(void){lv_obj_add_flag(battery,LV_OBJ_FLAG_HIDDEN);if(shutting_down){page=-2;lib=NULL;return;}save_place();page=-2;reset_body();lv_label_set_text(lv_obj_get_child(back,0),page==-1?LV_SYMBOL_LIST:LV_SYMBOL_LEFT);lv_obj_add_flag(transport,LV_OBJ_FLAG_HIDDEN);lv_label_set_text(heading,"Scanning card...");lv_label_set_text(hint,"");lv_label_set_text(status,"");lv_obj_add_flag(nav,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(back,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(page_prev,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(page_next,LV_OBJ_FLAG_HIDDEN);lib=NULL;}
 
 void pearl_ui_removing(void){pearl_ui_scanning();if(!shutting_down){lv_label_set_text(heading,"Removing download...");lv_label_set_text(hint,"");}}
 
