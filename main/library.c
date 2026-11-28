@@ -75,10 +75,5 @@ int pearl_collection_step(const pearl_library *l,int collection,int position,int
 int pearl_library_scan(pearl_library *l,const char *root){int result=library_scan(l,root,NULL);if(!result&&!pearl_media_apply(l,root)){pearl_library_free(l);return -1;}return result;}
 #if defined(ESP_PLATFORM) || defined(PEARL_MANAGED_HOST)
 bool pearl_library_validate_sync(const char *sha){pearl_library l={0};
-#ifdef PEARL_MANAGED_HOST
- const char *root="/tmp/pearl-managed-tests/music";
-#else
- const char *root="/sdcard/music";
-#endif
- int result=library_scan(&l,root,sha);pearl_library_free(&l);return result==0;}
+ int result=library_scan(&l,PEARL_MANAGED_MUSIC_ROOT,sha);pearl_library_free(&l);return result==0;}
 #endif

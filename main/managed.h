@@ -3,6 +3,13 @@
 typedef void (*pearl_add_track_fn)(pearl_library *, const char *, const char *,
                                    const char *);
 #if defined(ESP_PLATFORM) || defined(PEARL_MANAGED_HOST)
+#ifndef PEARL_MANAGED_MUSIC_ROOT
+#ifdef PEARL_MANAGED_HOST
+#define PEARL_MANAGED_MUSIC_ROOT "/tmp/pearl-managed-tests/music"
+#else
+#define PEARL_MANAGED_MUSIC_ROOT "/sdcard/music"
+#endif
+#endif
 bool pearl_managed_load(pearl_library *l, const char *root,
                         pearl_add_track_fn add);
 bool pearl_managed_activate(const char *sha);

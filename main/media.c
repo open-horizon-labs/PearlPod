@@ -73,9 +73,25 @@ bool pearl_media_apply(pearl_library *l,const char *root) {
  if(catalog) {
  for(unsigned n=0;n<catalog->item_count;n++) {
   const media_item *item=&catalog->items[n];const media_representation *r=media_item_representation(item,"mp3");if(!r)continue;
+  unsigned found=0,first=0;
   for(unsigned part=0;part<r->count;part++) {
    char absolute[PEARL_PATH];if(!media_path_join(root,r->segments[part].path,absolute,sizeof(absolute)))return false;
-   for(unsigned t=0;t<l->track_count;t++)if(!strcmp(l->tracks[t].path,absolute)) {l->tracks[t].media=item;l->tracks[t].media_segment=part;l->tracks[t].media_owned=true;if(part==0&&item->has_artwork){char artwork[PEARL_PATH];if(!media_path_join(root,item->artwork.path,artwork,sizeof(artwork)))return false;char *copy=strdup(artwork);if(!copy)return false;free(l->albums[l->tracks[t].album].art);l->albums[l->tracks[t].album].art=copy;}break;}
+   for(unsigned t=0;t<l->track_count;t++)if(!strcmp(l->tracks[t].path,absolute)) {
+    l->tracks[t].media=item;l->tracks[t].media_segment=part;l->tracks[t].media_owned=true;
+    if(!part)first=t;
+    found++;break;
+   }
+  }
+  /* An interrupted removal or an externally missing segment must not leave
+   * the remaining part playable or leak it into the ordinary music views. */
+  if(found!=r->count){
+   if(found)for(unsigned t=0;t<l->track_count;t++)if(l->tracks[t].media==item)l->tracks[t].media=NULL;
+   continue;
+  }
+  if(item->has_artwork){
+   char artwork[PEARL_PATH];if(!media_path_join(root,item->artwork.path,artwork,sizeof(artwork)))return false;
+   char *copy=strdup(artwork);if(!copy)return false;
+   free(l->albums[l->tracks[first].album].art);l->albums[l->tracks[first].album].art=copy;
   }
   bool grouped=false;
   if(item->kind==MEDIA_PODCAST)for(unsigned c=0;c<catalog->collection_count;c++) {

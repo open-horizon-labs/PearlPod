@@ -1,9 +1,12 @@
 #include <assert.h>
 #include "../../main/ui.c"
 static pearl_state state={.ready=true,.track=0,.volume=30,.seconds=83};
+static bool removal_accepted;
+static unsigned removal_requested;
 pearl_state pearl_audio_state(void){return state;}
 void pearl_audio_play(int n){state.track=n;state.paused=false;}
 void pearl_library_rescan(void){}
+bool pearl_library_remove(unsigned track){removal_requested=track+1;return removal_accepted;}
 void pearl_audio_play_collection(int collection,int position){state.track=lib->collections[collection].tracks[position];state.paused=false;}
 void pearl_audio_toggle(void){state.paused=!state.paused;}
 void pearl_audio_seek(int d){state.milliseconds+=(int32_t)d*1000;state.seconds=state.milliseconds/1000;}
@@ -65,7 +68,17 @@ int main(int argc,char **argv){assert(argc==2);lv_init();static lv_color_t draw[
  static unsigned book_tracks[]={0},podcast_tracks[]={1};static media_item episode={.title="An episode for the journey",.kind=MEDIA_PODCAST,.duration_ms=90000};tracks[1].media=&episode;
  collections[3]=(pearl_collection){.title="A journey home",.path="media:book",.kind=PEARL_AUDIOBOOKS,.count=1,.tracks=book_tracks};collections[4]=(pearl_collection){.title="Stories on the road",.path="media:show",.kind=PEARL_PODCASTS,.count=1,.tracks=podcast_tracks};library.collection_count=5;pearl_ui_ready(&library,"");
  view=PEARL_AUDIOBOOKS;rebuild_browse();page=-1;render();snprintf(path,sizeof(path),"%s/audiobooks.ppm",argv[1]);capture(path);assert(browse_count==1);page=3;render();snprintf(path,sizeof(path),"%s/audiobook-items.ppm",argv[1]);capture(path);
- view=PEARL_PODCASTS;rebuild_browse();page=-1;render();snprintf(path,sizeof(path),"%s/podcasts.ppm",argv[1]);capture(path);assert(browse_count==1);page=4;render();snprintf(path,sizeof(path),"%s/podcast-episodes.ppm",argv[1]);capture(path);state.error[0]=0;state.track=0;state.spoken=true;state.paused=true;state.duration_ms=120000;state.milliseconds=75000;state.seconds=75;page=-3;render();
+ state.paused=true;tap(320,94);assert(choosing_removal);tap(190,170);
+ assert(page==-9&&removal_track==0&&state.paused&&!removal_requested);
+ snprintf(path,sizeof(path),"%s/remove-confirm.ppm",argv[1]);capture(path);
+ tap(140,309);assert(page==3&&choosing_removal&&!removal_requested);
+ tap(200,94);assert(!choosing_removal);
+ view=PEARL_PODCASTS;rebuild_browse();page=-1;render();snprintf(path,sizeof(path),"%s/podcasts.ppm",argv[1]);capture(path);assert(browse_count==1);page=4;render();snprintf(path,sizeof(path),"%s/podcast-episodes.ppm",argv[1]);capture(path);
+ tap(320,94);tap(190,170);assert(page==-9&&removal_track==1&&state.paused);
+ tap(310,309);assert(removal_requested==2&&strstr(lv_label_get_text(removal_error),"Card busy"));
+ removal_accepted=true;tap(310,309);assert(lv_obj_has_state(removal_cancel,LV_STATE_DISABLED));
+ tap(140,309);assert(page==-9);pearl_ui_removing();assert(!lib);pearl_ui_ready(&library,"");
+ state.error[0]=0;state.track=0;state.spoken=true;state.paused=true;state.duration_ms=120000;state.milliseconds=75000;state.seconds=75;page=-3;render();
  snprintf(path,sizeof(path),"%s/audiobook-paused.ppm",argv[1]);capture(path);assert(spoken_time&&spoken_bar);assert(strstr(lv_label_get_text(spoken_time),"1:15"));assert(lv_bar_get_value(spoken_bar)==625);
  tap(380,410);assert(state.paused&&state.milliseconds==105000);tap(75,410);assert(state.paused&&state.milliseconds==75000);
  tap(110,328);assert(page==-8);snprintf(path,sizeof(path),"%s/chapters.ppm",argv[1]);capture(path);tap(170,160);assert(state.paused&&state.milliseconds==70000&&page==-3);

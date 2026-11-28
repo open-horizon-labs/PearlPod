@@ -6,6 +6,10 @@ Music retains ordinary MP3/FLAC/WAV folders, album/artist views, M3U/M3U8/XSPF p
 
 The household service prepares MP3 for spoken audio. This firmware does not decode AAC/M4B. MP3 uses the existing decoder's indexed callback extension; FLAC/WAV retain native decoders and their actual frame-seek APIs. Spoken progress is saved on pause, seek, item changes, completion and orderly shutdown, and periodically during playback. An abrupt loss of power may lose roughly the last eight seconds. A failed progress write pauses with a card-space message rather than silently moving to another item.
 
+## Remove a download
+
+Open an album, playlist, show or book. Tap **Remove...**, choose a track, episode or book, then confirm **Remove**. This pauses playback and removes that item's audio from the microSD card. Other downloads and saved listening positions stay available. A book with multiple parts is removed as one item. Rescan the card if removal is interrupted. A later sync downloads the item again if it is still selected in the source library.
+
 ## Sync contract
 
 On a household with multiple listeners, configure each player with its owner's native Audiobookshelf API key and the library service's HTTPS base URL. Connect over USB and send `sync account HTTPS_URL API_KEY` in the USB console with local echo disabled. The console reports whether it saved the setup. The player stores the key in NVS and sends it only to that configured HTTPS service. Use `sync account clear` to remove it. A newly assigned library becomes active after a successful sync. Listening positions stay on the card, keyed by the account-scoped item. Previously downloaded media remains on the card for recovery and can be read by someone with physical access to it.
@@ -20,6 +24,6 @@ WiFi setup and music-only sync use the existing household setup. Account sync ne
 
 ## Boundaries and checks
 
-Retained prior generations and abandoned downloads are not automatically deleted. A full card therefore needs household cleanup; sync reports failure and preserves the current library. Real-device listening, sudden physical power loss and SD timing under this new flow remain unqualified: this change was tested silently with native decoders, production UI rendering and an ESP-IDF build, without flashing or audio output.
+Retained prior generations and abandoned downloads still require manual card cleanup. Sync reports a full card and preserves the current library. Real-device listening, sudden physical power loss and SD timing remain unqualified. Native decoder, production UI rendering and ESP-IDF build checks run silently.
 
 Run `tools/check_media.sh` after the pinned ESP-IDF environment is loaded, with FFmpeg available. It compiles the production command routines and actual Pearl HTTP adapter against deterministic HTTP/hardware seams, real shared parser/coordinator and threaded durable writer. It exercises pause/resume/chapters, interrupted Range/If-Range resume, 503/404, hash/ETag, ownership/repair, catalog publication and cancellation. Four silent MP3 cases compare indexed seek PCM byte-for-byte with full decoding (mono/stereo, CBR/VBR). `tools/check.sh` covers actual overlay construction, durable progress, music isolation and allocation failures; `tools/render_ui.sh` renders and operates the production LVGL spoken screens alongside existing regression scenes.

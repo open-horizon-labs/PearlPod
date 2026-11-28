@@ -7,13 +7,14 @@
 #include "nvs.h"
 #include "playlist.h"
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #ifndef PEARL_MANAGED_ROOT
-#define PEARL_MANAGED_ROOT "/sdcard/music/.pearl"
+#define PEARL_MANAGED_ROOT PEARL_MANAGED_MUSIC_ROOT "/.pearl"
 #endif
 #define ROOT PEARL_MANAGED_ROOT
 typedef struct {
@@ -99,7 +100,7 @@ static bool read_activation(activation *record) {
 }
 /* Validate catalog, sizes and references before changing NVS. Music is not reread. */
 static bool catalog(const char *sha, pearl_library *l,
-                    pearl_add_track_fn add) {
+                    pearl_add_track_fn add, bool allow_missing_music) {
   if (!hashname(sha) || strlen(sha) != 64)
     return false;
 
@@ -172,18 +173,24 @@ static bool catalog(const char *sha, pearl_library *l,
       ok = cJSON_IsNumber(format) && (format->valuedouble == 1 || format->valuedouble == 2);
     } else if (name) {
       cJSON *size = cJSON_GetObjectItem(row, "bytes");
-      media_path(path,object(name)?name:"invalid");
-
       ok = object(name) && cJSON_IsNumber(size) && size->valuedouble >= 0 &&
            size->valuedouble <= 1024 * 1024 * 1024 &&
-           size->valuedouble == (double)(size_t)size->valuedouble &&
-           !stat(path, &st) && st.st_size == (off_t)size->valuedouble;
+           size->valuedouble == (double)(size_t)size->valuedouble;
+      if (ok) {
+        media_path(path, name);
+        int result = stat(path, &st);
+        ok = result ? allow_missing_music && errno == ENOENT && !strcmp(strrchr(name, '.'), ".mp3")
+                    : st.st_size == (off_t)size->valuedouble;
+      }
 
     } else if (track) {
+      bool missing = false;
       ok = object(track) && !strcmp(strrchr(track,'.'), ".mp3");
       if (ok) {
         media_path(path,track);
-        ok = !stat(path, &st) && st.st_size > 0;
+        int result = stat(path, &st);
+        missing = result && errno == ENOENT && allow_missing_music;
+        ok = result ? missing : st.st_size > 0;
       }
 
       const char *album = string(row, "album_id");
@@ -205,7 +212,7 @@ static bool catalog(const char *sha, pearl_library *l,
           ok = !stat(path, &st) && st.st_size > 0 && st.st_size <= 256 * 1024;
         }
       }
-      if (ok && l) {
+      if (ok && l && !missing) {
         media_path(path,track);
         char dir[PEARL_PATH];
         if(strchr(track,'/')){snprintf(dir,sizeof(dir),"%s",path);char *slash=strrchr(dir,'/');if(slash)*slash=0;}
@@ -275,8 +282,8 @@ bool pearl_managed_activate(const char *sha) {
   activation record = {0};
   read_activation(&record);
   if (sha && !strcmp(record.active, sha))
-    return catalog(sha, NULL, NULL);
-  if (!catalog(sha, NULL, NULL) || !pearl_library_validate_sync(sha))
+    return catalog(sha, NULL, NULL, false);
+  if (!catalog(sha, NULL, NULL, false) || !pearl_library_validate_sync(sha))
     return false;
 
   /* Once readable media is validated, retire the former opaque store. */
@@ -304,17 +311,19 @@ bool pearl_managed_load(pearl_library *l, const char *root,
   if (!read_activation(&record))
     return true;
 
+  /* An accepted catalog stays valid for the songs still on the card after
+   * local removal. Incoming catalogs are always validated with every file. */
   const char *selected =
-      catalog(record.active, NULL, NULL)     ? record.active
-      : catalog(record.previous, NULL, NULL) ? record.previous
+      catalog(record.active, NULL, NULL, true)     ? record.active
+      : catalog(record.previous, NULL, NULL, true) ? record.previous
                                                     : NULL;
 
-  return !selected || catalog(selected, l, add);
+  return !selected || catalog(selected, l, add, true);
 }
 
 bool pearl_managed_candidate(pearl_library *l, const char *sha,
                              pearl_add_track_fn add) {
-  return catalog(sha, l, add);
+  return catalog(sha, l, add, false);
 }
 
 /* Bloom membership is deliberately conservative: collisions keep extra files,
@@ -344,7 +353,7 @@ static void keep_values(unsigned char *keep, cJSON *value) {
 static bool keep_catalog(unsigned char *keep, const char *sha) {
   if (!sha[0]) return true;
   /* Refuse cleanup if either retained catalog is damaged or incomplete. */
-  if (!catalog(sha, NULL, NULL)) return false;
+  if (!catalog(sha, NULL, NULL, true)) return false;
   char path[PEARL_PATH];
   snprintf(path, sizeof(path), ROOT "/catalogs/%s", sha);
   FILE *f = fopen(path, "rb");

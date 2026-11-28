@@ -40,8 +40,15 @@ cc -D_DARWIN_C_SOURCE -DPEARL_INDEX_TEST -Wall -Wextra -Werror -fsanitize=addres
 
 cc -Wall -Wextra -Werror -fsanitize=address,undefined -I "$shared/wifi_lifecycle/include" "$shared/wifi_lifecycle/tests/test_lifecycle.c" "$shared/wifi_lifecycle/wifi_lifecycle.c" "$shared/wifi_station/wifi_station.c" -o /tmp/pearl-wifi-lifecycle
 /tmp/pearl-wifi-lifecycle
-cc -Wall -Wextra -Werror -fsanitize=address,undefined -I main tests/test_media.c main/library.c main/metadata.c main/playlist.c "$shared/device_input/device_input.c" $media_link -lm -o /tmp/pearl-media-tests
+cc -Wall -Wextra -Werror -fsanitize=address,undefined -I main tests/test_media.c main/library.c main/library_index.c main/removal.c main/metadata.c main/playlist.c "$shared/device_input/device_input.c" $media_link -lm -o /tmp/pearl-media-tests
 /tmp/pearl-media-tests
+
+managed_temp=$(mktemp -d)
+managed_crypto=-lcrypto
+if [ "$(uname -s)" = Darwin ]; then managed_crypto=; fi
+cc -Wall -Wextra -Werror -Wno-deprecated-declarations -fsanitize=address,undefined -DPEARL_MANAGED_HOST "-DPEARL_MANAGED_MUSIC_ROOT=\"$managed_temp/music\"" -I tests/managed_host -I main -I "$IDF_PATH/components/json/cJSON" tests/managed_host/check.c main/managed.c main/library.c main/metadata.c main/playlist.c "$shared/device_input/device_input.c" $media_link -lm $managed_crypto -o "$managed_temp/check"
+python3 tests/test_managed.py --removal "$managed_temp"
+rm -r "$managed_temp"
 
 python3 tests/test_power_hint.py
 

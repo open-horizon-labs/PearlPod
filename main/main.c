@@ -22,6 +22,7 @@
 #include "theme.h"
 #include "library_index.h"
 #include "managed.h"
+#include "removal.h"
 #include "network.h"
 #include "power.h"
 #include "power_policy.h"
@@ -758,12 +759,14 @@ static void library_task(void *arg)
     const char *err="";
     if(e!=ESP_OK)err="Card not ready. Insert a FAT32 card and restart.";
     else {
+        bool recovered=pearl_removal_recover("/sdcard/music");
+        if(!recovered)err="Card removal paused. Rescan card to retry.";
         char revision[65];pearl_managed_revision(revision);
-        bool cached=pearl_index_load(&music,"/sdcard/music",revision);
+        bool cached=recovered&&pearl_index_load(&music,"/sdcard/music",revision);
         ESP_LOGW("pearl","Library index %s",cached?"loaded":"missing or invalid; scanning");
         if(!cached&&pearl_library_scan(&music,"/sdcard/music"))err="Cannot load library. Check card or free memory.";
         else {
-            if(!cached&&!pearl_index_save(&music,"/sdcard/music",revision))ESP_LOGW("pearl","Library index save failed; next boot will scan");
+            if(recovered&&!cached&&!pearl_index_save(&music,"/sdcard/music",revision))ESP_LOGW("pearl","Library index save failed; next boot will scan");
             pearl_audio_start(&music);audio_started=true;
         }
     }
@@ -782,14 +785,38 @@ static void library_task(void *arg)
     vTaskDelete(NULL);
 }
 static void rescan_task(void *arg){
-    if(!audio_started||!pearl_audio_detach()){if(example_lvgl_lock(-1)){pearl_ui_ready(&music,"Cannot rescan now. Restart with the card inserted.");example_lvgl_unlock();}rescan_running=false;vTaskDelete(NULL);return;}
-    if(example_lvgl_lock(-1)){pearl_ui_scanning();example_lvgl_unlock();}
-    if(!pearl_index_invalidate("/sdcard/music"))ESP_LOGW("pearl","Cannot invalidate index before rescan");
-    pearl_library next={0};int result=pearl_library_scan(&next,"/sdcard/music");
-    if(!result){char revision[65];pearl_managed_revision(revision);if(!pearl_index_save(&next,"/sdcard/music",revision))ESP_LOGW("pearl","Library index save failed after rescan");if(pearl_library_lock()){pearl_library old=music;music=next;pearl_library_free(&old);pearl_library_unlock();}else{pearl_library_free(&next);result=-3;}}
+    unsigned request=(uintptr_t)arg;
+    if(!audio_started||!pearl_audio_detach()){if(example_lvgl_lock(-1)){pearl_ui_ready(&music,request?"Cannot remove this download now.":"Cannot rescan now. Restart with the card inserted.");example_lvgl_unlock();}rescan_running=false;vTaskDelete(NULL);return;}
+    if(example_lvgl_lock(-1)){if(request)pearl_ui_removing();else pearl_ui_scanning();example_lvgl_unlock();}
+    const char *root="/sdcard/music";
+    pearl_remove_result removed=PEARL_REMOVE_FAILED;
+    bool recovered=true;
+    int result=-3;
+    if(pearl_library_lock()){
+        if(request){
+            recovered=!pearl_removal_pending(root);
+            if(recovered)removed=pearl_removal_apply(&music,request-1);
+        }else if(!pearl_sync_busy())recovered=pearl_removal_recover(root);
+        if(!request||removed!=PEARL_REMOVE_FAILED){
+            if(!pearl_index_invalidate(root))ESP_LOGW("pearl","Cannot invalidate index before rescan");
+            pearl_library next={0};
+            result=pearl_library_scan(&next,root);
+            if(!result){
+                char revision[65];pearl_managed_revision(revision);
+                if(recovered&&removed!=PEARL_REMOVE_PENDING&&!pearl_index_save(&next,root,revision))
+                    ESP_LOGW("pearl","Library index save failed after rescan");
+                pearl_library old=music;music=next;pearl_library_free(&old);
+            }else if(request)pearl_removal_hide(&music,request-1);
+        }
+        pearl_library_unlock();
+    }
     atomic_store(&library_albums,music.album_count);atomic_store(&library_tracks,music.track_count);
     pearl_audio_attach(&music);
-    if(example_lvgl_lock(-1)){pearl_ui_ready(&music,result?"Scan failed. Previous library kept; check card or free memory.":"");example_lvgl_unlock();}
+    const char *error="";
+    if(!recovered||removed==PEARL_REMOVE_PENDING)error="Card removal paused. Rescan card to retry.";
+    else if(request&&removed==PEARL_REMOVE_FAILED)error="Cannot remove this download. Check the card.";
+    else if(result)error="Scan failed. Rescan card to retry.";
+    if(example_lvgl_lock(-1)){pearl_ui_ready(&music,error);example_lvgl_unlock();}
     ESP_LOGW("pearl","Rescan result=%d albums=%u tracks=%u",result,music.album_count,music.track_count);
     rescan_running=false;vTaskDelete(NULL);
 }
@@ -799,7 +826,18 @@ void pearl_library_index_refresh(void){
  bool saved=pearl_index_save(&music,"/sdcard/music",revision);pearl_library_unlock();
  ESP_LOGW("pearl","Unchanged library index saved=%d",saved);
 }
-void pearl_library_rescan(void){if(pearl_trace_sd_busy())return;if(atomic_exchange(&rescan_running,true))return;if(xTaskCreate(rescan_task,"rescan",8192,NULL,2,&rescan_task_handle)!=pdPASS)rescan_running=false;}
+bool pearl_library_changing(void){return atomic_load(&rescan_running);}
+static bool start_rescan(unsigned request,bool after_sync){
+    if(pearl_trace_sd_busy()||(!after_sync&&pearl_sync_busy())||atomic_exchange(&rescan_running,true))return false;
+    if((!after_sync&&pearl_sync_busy())||xTaskCreate(rescan_task,"rescan",8192,(void *)(uintptr_t)request,2,&rescan_task_handle)!=pdPASS){
+        rescan_running=false;
+        return false;
+    }
+    return true;
+}
+void pearl_library_rescan(void){start_rescan(0,false);}
+void pearl_library_rescan_after_sync(void){start_rescan(0,true);}
+bool pearl_library_remove(unsigned track){return start_rescan(track+1,false);}
 static void buttons_task(void *arg)
 {
     const int up=CONFIG_PEARL_BUTTON_UP,down=CONFIG_PEARL_BUTTON_DOWN;

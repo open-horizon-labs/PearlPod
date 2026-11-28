@@ -14,6 +14,7 @@
 #include "library_index.h"
 #include "managed.h"
 #include "mbedtls/platform_util.h"
+#include "removal.h"
 #include "mdns.h"
 #include "network.h"
 #include "nvs.h"
@@ -78,7 +79,8 @@ static const char *messages[] = {
  "Library is busy\nAnother sync is running. Try again shortly.",
  "Sync cancelled\nYour existing music is safe.",
  "Connection lost\nCheck WiFi, then try again. Your existing music is safe.",
- "Sync timed out\nCheck the library computer, then try again. Your existing music is safe."
+ "Sync timed out\nCheck the library computer, then try again. Your existing music is safe.",
+ "Card is busy\nWait for the card operation to finish, then try again."
 };
 pearl_sync_view pearl_sync_snapshot(void) {
   pearl_transfer_progress progress;
@@ -221,6 +223,13 @@ static void task(void *arg) {
   unsigned audio_before=heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
   if(!pearl_audio_release_for_sync())goto done;
   audio_released=true;
+  if(pearl_removal_pending("/sdcard/music")){
+    universal_pull=true;
+    taskENTER_CRITICAL(&progress_lock);
+    snprintf(pull_error,sizeof(pull_error),"Card removal paused. Rescan card to retry.");
+    taskEXIT_CRITICAL(&progress_lock);
+    goto done;
+  }
   ESP_LOGW("sync","Playback released internal_before=%u internal_after=%u",audio_before,(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
   pearl_network_connect();
 
@@ -443,7 +452,7 @@ done:
     bool restored=pearl_audio_restore_from_sync();
     ESP_LOGW("sync","Playback restored=%d internal_free=%u",restored,(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
     if(!restored){success=false;failure=6;}
-    else if(refresh_library&&(success||(!probe_url[0]&&atomic_load(&transferred))))pearl_library_rescan();
+    else if(refresh_library&&(success||(!probe_url[0]&&atomic_load(&transferred))))pearl_library_rescan_after_sync();
     else if(success&&index_invalidated)pearl_library_index_refresh();
   }
   stage = success ? 5 : cancel ? 13 : card_full ? 8 : failure;
@@ -455,6 +464,7 @@ static bool start_sync(const char *override) {
   if (atomic_load(&busy)||pearl_trace_sd_busy()) return false;
   if (!pearl_audio_state().paused) {stage=7;return false;}
   if (atomic_exchange(&busy,true))return false;
+  if(pearl_library_changing()){busy=false;stage=16;return false;}
   snprintf(probe_url,sizeof(probe_url),"%s",override?override:"");
   pearl_trace_probe(override!=NULL);
   cancel=false;universal_pull=false;taskENTER_CRITICAL(&progress_lock);pull_error[0]=0;taskEXIT_CRITICAL(&progress_lock);

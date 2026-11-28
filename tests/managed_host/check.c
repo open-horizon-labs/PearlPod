@@ -14,6 +14,22 @@ int nvs_commit(nvs_handle_t h){(void)h;if(fail)return 1;memcpy(persisted,pending
 void nvs_close(nvs_handle_t h){(void)h;}
 static bool exists(const char *name){return access(name,F_OK)==0;}
 int main(int argc,char **argv){
+  if(argc==5&&!strcmp(argv[1],"--removed")){
+    pearl_library l={0};
+    assert(pearl_managed_activate(argv[3]));
+    assert(!pearl_library_scan(&l,argv[2])&&l.track_count==2);
+    pearl_library_free(&l);
+    assert(!unlink(argv[4]));
+    assert(!pearl_managed_activate(argv[3])); /* Incoming validation stays strict. */
+    assert(!pearl_library_scan(&l,argv[2])&&l.track_count==1);
+    unsigned playable_playlists=0;
+    for(unsigned i=0;i<l.collection_count;i++)
+      if(l.collections[i].kind==PEARL_PLAYLISTS&&l.collections[i].count==1)playable_playlists++;
+    assert(playable_playlists==1&&pearl_managed_collect());
+    pearl_library_free(&l);
+    puts("Removing a legacy-synced song preserves the remaining playlist and strict activation");
+    return 0;
+  }
   if(argc==4){
     assert(pearl_managed_activate(argv[1]));assert(exists(argv[3]));
     assert(pearl_managed_activate(argv[2]));assert(persisted[65]==0);

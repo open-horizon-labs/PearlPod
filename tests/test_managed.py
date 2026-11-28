@@ -5,6 +5,31 @@ import json
 import os
 import shutil
 import subprocess
+import sys
+
+if len(sys.argv)==3 and sys.argv[1]=='--removal':
+    workspace=Path(sys.argv[2]);music=workspace/'music'
+    for version in (1,2):
+        metadata=music/'.pearl';objects=metadata/'objects';objects.mkdir(parents=True)
+        catalogs=metadata/'catalogs';catalogs.mkdir()
+        if version==1:
+            tracks=['a'*64+'.mp3','b'*64+'.mp3'];playlist='c'*64+'.m3u8'
+            refs=tracks;storage=objects
+        else:
+            tracks=['Artist/Album/First.mp3','Artist/Album/Second.mp3'];playlist='Playlists/Mix.m3u8'
+            refs=['../'+name for name in tracks];storage=music
+        rows=[{'format':version}]
+        for name,data in [(name,b'audio') for name in tracks]+[(playlist,('\n'.join(refs)+'\n').encode())]:
+            path=storage/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(data)
+            rows.append({'file':name,'bytes':len(data)})
+        rows.extend({'track':name,'album_id':'1'} for name in tracks)
+        rows.append({'playlist':playlist,'title':'Mix'})
+        data=''.join(json.dumps(row)+'\n' for row in rows).encode()
+        sha=hashlib.sha256(data).hexdigest();(catalogs/sha).write_bytes(data)
+        subprocess.run([workspace/'check','--removed',music,sha,storage/tracks[0]],check=True)
+        shutil.rmtree(music)
+    sys.exit(0)
+
 root=Path('/tmp/pearl-managed-tests');cache=Path('.sync-state/cache')
 try:
     dest=root/'music'/'.pearl';(dest/'objects').mkdir(parents=True,exist_ok=True);(dest/'catalogs').mkdir(exist_ok=True)
