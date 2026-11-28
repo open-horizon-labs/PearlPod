@@ -8,6 +8,8 @@ The sampler uses sixteen calibrated ADC readings every fifteen seconds. Three fr
 
 No verified charger-status signal exists in the current adapter. USB serial host presence is not treated as charging; the donor's >4.15 V heuristic is not reused. Voltage recovery clears the warning while charging raises voltage. No charge percentage or remaining runtime is claimed.
 
+The header gauge reads the latest sample from the same calibrated sampler. It shows one bar through 3.60 V, two through 3.749 V, three through 3.949 V, and four from 3.95 V. These are voltage bands. The gauge disappears when sampling is unavailable and during startup, shutdown, or screen sleep. The USB `battery` command reports the last measured millivolts and whether the reading is valid. Low-battery warnings continue to require sustained measurements.
+
 Validation: 38 shared ASan/UBSan tests passed, including production policy/ADC failure handling and actual LVGL rendering/click handling at all three device sizes. PearlPod `tools/check.sh` and ESP-IDF 5.5.5 `tools/build.sh` passed. The existing codec, volume, startup, library, sync and power paths were preserved. App/merged images are generated in ignored dist; ordinary updates should use app-only flashing to preserve preferences. No flash or audible playback was performed for this task.
 
 Physical acceptance remains: compare voltage to the actual cell, observe a real low-battery warning/dismissal/escalation during listening, inspect physical text/controls and charge until recovery while preserving playback. Factory firmware evidence does not establish pack calibration, charging detection, capacity or remaining listening hours.

@@ -31,6 +31,15 @@ int main(int argc,char **argv){assert(argc==2);lv_init();static lv_color_t draw[
  pearl_ui_start();char path[512];snprintf(path,sizeof(path),"%s/boot.ppm",argv[1]);capture(path);
  assert(!lib&&!shutting_down&&!art_requests->count);assert(!strcmp(lv_label_get_text(heading),"Hello!"));assert(lv_obj_has_flag(nav,LV_OBJ_FLAG_HIDDEN));tap(340,420);assert(page==-2&&!lib);
  pearl_ui_ready(&library,"");assert(page==-1&&!lv_obj_has_flag(nav,LV_OBJ_FLAG_HIDDEN));snprintf(path,sizeof(path),"%s/browse.ppm",argv[1]);capture(path);page=0;render();snprintf(path,sizeof(path),"%s/tracks.ppm",argv[1]);capture(path);page=-3;render();snprintf(path,sizeof(path),"%s/playing.ppm",argv[1]);capture(path);
+ assert(lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
+ pearl_ui_battery_update(3800);assert(!lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
+ assert(lv_obj_get_style_bg_opa(battery_bars[2],0)==LV_OPA_COVER&&lv_obj_get_style_bg_opa(battery_bars[3],0)==LV_OPA_20);
+ lv_obj_update_layout(lv_scr_act());assert(lv_obj_get_y(battery)+lv_obj_get_height(battery)<lv_obj_get_y(body));
+ snprintf(path,sizeof(path),"%s/battery.ppm",argv[1]);capture(path);
+ pearl_ui_battery_update(3500);assert(lv_obj_get_style_bg_opa(battery_bars[1],0)==LV_OPA_20);
+ pearl_ui_power(true);assert(lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
+ pearl_ui_power(false);assert(!lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
+ pearl_ui_battery_update(0);assert(lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
  page=-4;render();snprintf(path,sizeof(path),"%s/library.ppm",argv[1]);capture(path);
  host_sync_view=(pearl_sync_view){.title="Ready to sync",.detail="Bring your playlists along",.context="Add PP: playlists in Plex. Keep the library computer running. Pause music before starting."};
  page=-7;render();snprintf(path,sizeof(path),"%s/sync.ppm",argv[1]);capture(path);assert(sync_info&&sync_action);lv_obj_update_layout(lv_scr_act());assert(lv_obj_get_y(sync_action)+lv_obj_get_height(sync_action)<=304);assert(lv_obj_has_flag(sync_bar,LV_OBJ_FLAG_HIDDEN));

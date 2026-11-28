@@ -1,0 +1,7 @@
+# FakePod Nano microphone
+
+The manufacturer's [FakePod guide](https://pressf5.run/?p=214) describes an ambient spectrum app that shows a live frequency display and animates on beats. The original board example lists a digital PDM microphone on I2S0 with clock on GPIO45 and data on GPIO46 in both documented DAC variants. The backed-up factory app on the second CS43131 unit includes PDM receive-driver markers. That supports the microphone interpretation of the factory screen. The app's current capture or data retention behavior was outside this inspection.
+
+On the ESP32-S3, PDM-to-PCM conversion is available on I2S0 RX. ESP-IDF's [I2S documentation](https://docs.espressif.com/projects/esp-idf/en/release-v5.5/esp32s3/api-reference/peripherals/i2s.html) describes independent simplex TX and RX routing. PearlPod uses standard I2S0 TX for headphones with clock and data on GPIO40, GPIO38 and GPIO39. The pin assignments are distinct. Simultaneous capture and playback still need a hardware test of independent clocks, DMA and DAC lifecycle.
+
+A future spectrum or sound-level screen can process short buffers in memory while that screen is open. Voice notes would require a separate start/stop flow, storage and interruption behavior. PearlPod currently starts no microphone capture. A microphone acceptance test would need to sample a known acoustic stimulus and check its frequency and level against silence before making any claims about physical input quality.
