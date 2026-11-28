@@ -14,4 +14,6 @@ Public packs contain original palettes and greetings; neutral synthetic image fi
 
 Shared device-service implementations and their donor notices are maintained in the private pinned `shared/embedded-services` submodule. See [docs/SHARED-SERVICES.md](docs/SHARED-SERVICES.md) for access requirements, ownership and retained product behavior. Compatibility headers preserve existing firmware names without keeping duplicate implementations.
 
+`vendor/sonic/` preserves Book Reader Thingee’s pinned Sonic sources by Bill Cox. The original Apache-2.0 license and exact upstream revision are included in that directory. Sonic changes spoken-audio tempo while preserving pitch.
+
 `vendor/minimp3_ex.h` is the matching CC0 minimp3 indexed callback/seek extension, reused byte-for-byte from the Thingee donor alongside the already identical `minimp3.h`. Both preserve upstream license notices. The firmware uses its actual sample-indexed seek for MP3 books and episodes.

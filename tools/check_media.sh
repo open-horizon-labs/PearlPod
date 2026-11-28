@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 shared=shared/embedded-services/components
 . tools/host_media.sh
 python3 tests/test_media_commands.py
+cc -O1 -fsanitize=address,undefined -I main -I vendor/sonic tests/test_speed.c vendor/sonic/sonic.c -lm -o /tmp/pearl-speed
+/tmp/pearl-speed
 cc -D_POSIX_C_SOURCE=200809L -DDOWNLOAD_WRITER_HOST -Wall -Wextra -Werror -Wno-deprecated-declarations -fsanitize=address,undefined -I tests/pull_host -I main -I "$shared/device_transfer/include" tests/test_media_pull.c main/media_pull.c "$shared/media_library/media_transfer.c" "$shared/device_transfer/download_writer.c" "$shared/device_transfer/download_checkpoint.c" "$shared/device_transfer/http_range.c" "$shared/device_transfer/file_publication.c" "$media_objects/model.o" "$media_objects/json.o" -pthread -lm -lcrypto -o /tmp/pearl-media-pull
 /tmp/pearl-media-pull
 fixture=$(mktemp -d /tmp/pearl-seek.XXXXXX)

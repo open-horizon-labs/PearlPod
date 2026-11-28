@@ -1,6 +1,6 @@
 #include <assert.h>
 #include "../../main/ui.c"
-static pearl_state state={.ready=true,.track=0,.volume=30,.seconds=83};
+static pearl_state state={.ready=true,.track=0,.volume=30,.speed_percent=100,.seconds=83};
 static bool removal_accepted;
 static unsigned removal_requested;
 pearl_state pearl_audio_state(void){return state;}
@@ -11,6 +11,7 @@ void pearl_audio_play_collection(int collection,int position){state.track=lib->c
 void pearl_audio_toggle(void){state.paused=!state.paused;}
 void pearl_audio_seek(int d){state.milliseconds+=(int32_t)d*1000;state.seconds=state.milliseconds/1000;}
 void pearl_audio_seek_to(uint32_t ms){state.milliseconds=ms;state.seconds=ms/1000;}
+void pearl_audio_speed(int percent){assert(state.spoken);state.speed_percent=percent;}
 void pearl_audio_chapter(unsigned n){const media_item *i=pearl_media_item(lib,state.track);assert(i&&n<i->chapter_count);pearl_audio_seek_to(i->chapters[n].start_ms);}
 void pearl_audio_step(int d){state.track=pearl_next(lib,state.track,d);}
 static uint8_t framebuffer[460*460*3];
@@ -76,6 +77,12 @@ int main(int argc,char **argv){assert(argc==2);lv_init();static lv_color_t draw[
  lv_label_set_text(status,"");tracks[0].media=&book;state.error[0]=0;state.track=0;
  static unsigned book_tracks[]={0},podcast_tracks[]={1};static media_item episode={.title="An episode for the journey",.kind=MEDIA_PODCAST,.duration_ms=90000};tracks[1].media=&episode;
  collections[3]=(pearl_collection){.title="A journey home",.path="media:book",.kind=PEARL_AUDIOBOOKS,.count=1,.tracks=book_tracks};collections[4]=(pearl_collection){.title="Stories on the road",.path="media:show",.kind=PEARL_PODCASTS,.count=1,.tracks=podcast_tracks};library.collection_count=5;pearl_ui_ready(&library,"");
+ assert(page==-4);lv_obj_update_layout(lv_scr_act());tap(200,145);assert(page==-1&&view==PEARL_AUDIOBOOKS&&browse_count==1);
+ pearl_library books_only=library;books_only.collections=&collections[3];books_only.collection_count=1;
+ pearl_ui_ready(&books_only,"");assert(page==-1&&view==PEARL_AUDIOBOOKS&&browse_count==1);
+ snprintf(path,sizeof(path),"%s/books-only-startup.ppm",argv[1]);capture(path);
+ tap(200,115);assert(page==0&&state.track==0&&state.paused);
+ pearl_ui_ready(&library,"");
  view=PEARL_AUDIOBOOKS;rebuild_browse();page=-1;render();snprintf(path,sizeof(path),"%s/audiobooks.ppm",argv[1]);capture(path);assert(browse_count==1);page=3;render();snprintf(path,sizeof(path),"%s/audiobook-items.ppm",argv[1]);capture(path);
  state.paused=true;tap(320,94);assert(choosing_removal);tap(190,170);
  assert(page==-9&&removal_track==0&&state.paused&&!removal_requested);
@@ -89,6 +96,10 @@ int main(int argc,char **argv){assert(argc==2);lv_init();static lv_color_t draw[
  tap(140,309);assert(page==-9);pearl_ui_removing();assert(!lib);pearl_ui_ready(&library,"");
  state.error[0]=0;state.track=0;state.spoken=true;state.paused=true;state.duration_ms=120000;state.milliseconds=75000;state.seconds=75;page=-3;render();
  snprintf(path,sizeof(path),"%s/audiobook-paused.ppm",argv[1]);capture(path);assert(spoken_time&&spoken_bar);assert(strstr(lv_label_get_text(spoken_time),"1:15"));assert(lv_bar_get_value(spoken_bar)==625);
+ tap(352,120);assert(page==-10);tap(317,205);tick(NULL);
+ assert(state.speed_percent==110&&state.milliseconds==75000&&state.paused);
+ snprintf(path,sizeof(path),"%s/audiobook-speed.ppm",argv[1]);capture(path);
+ tap(45,30);assert(page==-3&&speed_value&&!strcmp(lv_label_get_text(speed_value),"1.10x"));
  tap(380,410);assert(state.paused&&state.milliseconds==105000);tap(75,410);assert(state.paused&&state.milliseconds==75000);
  tap(110,328);assert(page==-8);snprintf(path,sizeof(path),"%s/chapters.ppm",argv[1]);capture(path);tap(170,160);assert(state.paused&&state.milliseconds==70000&&page==-3);
  state.completed=true;state.milliseconds=120000;snprintf(path,sizeof(path),"%s/audiobook-finished.ppm",argv[1]);capture(path);assert(strstr(lv_label_get_text(spoken_time),"Finished"));

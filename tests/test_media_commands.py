@@ -8,6 +8,7 @@ a=s[s.index('static void select_position('):s.index('static void preference_task
 b=s[s.index('static void command_apply('):s.index('static bool service(')]
 code=r'''
 #include "media.h"
+#include "playback_speed.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,17 +19,17 @@ typedef int esp_err_t;
 static pearl_library *library,*pending_library;
 static pearl_state state;
 static int active_collection=-1,collection_position,playback_epoch,prefs_lock=1,prefs;
-static int persisted_track=-2,persisted_volume=-2;
+static int persisted_track=-2,persisted_volume=-2,persisted_speed=-2,saved_speed;
 static bool detached,detach_signaled,stopping,prefs_open,save_ok=true,missing_part;
 static char saved_selection[PEARL_PATH];
 typedef struct{int kind,value,position;}command;
-enum{PLAY,TOGGLE,STEP,VOLUME,STOP,COLLECTION,DETACH,ATTACH,SEEK,SEEK_TO,CHAPTER};
+enum{PLAY,TOGGLE,STEP,VOLUME,STOP,COLLECTION,DETACH,ATTACH,SEEK,SEEK_TO,CHAPTER,SPEED};
 static pearl_state pearl_audio_state(void){return state;}
 static void publish(pearl_state s){state=s;}
 static void error(const char *message){state.paused=true;snprintf(state.error,sizeof(state.error),"%s",message);}
 static void xSemaphoreTake(int a,int b){(void)a;(void)b;}
 static void xSemaphoreGive(int a){(void)a;}
-static int nvs_set_i32(int a,const char*b,int32_t c){(void)a;(void)b;(void)c;return ESP_OK;}
+static int nvs_set_i32(int a,const char*b,int32_t c){(void)a;if(!strcmp(b,"speed"))saved_speed=c;return ESP_OK;}
 static int nvs_commit(int a){(void)a;return ESP_OK;}
 static int nvs_set_str(int a,const char*b,const char*c){
     (void)a;assert(!strcmp(b,"track")&&strlen(c)<sizeof(saved_selection));
@@ -65,12 +66,20 @@ int main(void){pearl_track tracks[5]={0};pearl_library l={.tracks=tracks,.track_
  pending_library=&l;
  command_apply((command){.kind=ATTACH});
  assert(state.track==1&&state.milliseconds==75000&&state.paused&&state.spoken);
+ int epoch=playback_epoch;
+ command_apply((command){.kind=SPEED,.value=150});
+ assert(state.speed_percent==150&&saved_speed==150&&playback_epoch==epoch+1);
+ assert(state.milliseconds==75000&&state.track==1&&state.paused);
+ command_apply((command){.kind=SPEED,.value=222});
+ assert(state.speed_percent==150&&playback_epoch==epoch+1);
  strcpy(saved_selection,tracks[2].path);
  command_apply((command){.kind=ATTACH});
  assert(state.track==2&&state.milliseconds==23000&&state.paused&&state.spoken);
  strcpy(saved_selection,tracks[4].path);
  command_apply((command){.kind=ATTACH});
  assert(state.track==4&&!state.spoken&&state.paused);
+ command_apply((command){.kind=SPEED,.value=200});
+ assert(state.speed_percent==150&&saved_speed==150);
  assert(save()&&!strcmp(saved_selection,tracks[4].path));
  strcpy(saved_selection,"/music/missing.mp3");
  command_apply((command){.kind=ATTACH});

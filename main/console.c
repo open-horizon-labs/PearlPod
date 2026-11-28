@@ -32,6 +32,8 @@ static void run(const char *line){
  else if(!strcmp(line,"next"))pearl_audio_step(1);
  else if(!strcmp(line,"prev"))pearl_audio_step(-1);
  else if(!strncmp(line,"volume ",7)){pearl_state s=pearl_audio_state();pearl_audio_volume(atoi(line+7)-s.volume);}
+ else if(!strcmp(line,"speed")){pearl_state s=pearl_audio_state();printf("PEARL speed percent=%d position_ms=%lu\n",s.speed_percent,(unsigned long)s.milliseconds);}
+ else if(!strncmp(line,"speed ",6))pearl_audio_speed(atoi(line+6));
  else if(!strcmp(line,"power")){uint32_t now=(uint32_t)(esp_timer_get_time()/1000);bool host=usb_serial_jtag_is_connected();printf("PEARL power screen_asleep=%d deep_supported=%d usb_connected=%d usb_host_live=%d idle_ms=%lu\n",pearl_power_screen_asleep(),pearl_power_deep_supported(),pearl_power_usb_guard(now,host),host,(unsigned long)(now-pearl_power_last_activity()));}
  else if(!strcmp(line,"battery")){unsigned mv=device_battery_ui_millivolts();printf("PEARL battery valid=%d millivolts=%u\n",mv!=0,mv);}
  else if(!strcmp(line,"memory"))printf("PEARL memory internal=%u minimum=%u largest=%u psram=%u\n",(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),(unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));

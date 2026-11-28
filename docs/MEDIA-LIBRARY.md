@@ -2,9 +2,13 @@
 
 The listener can choose music, episodes or books offline. A household member prepares the collection on the library computer, then explicitly starts **Sync now** on PearlPod. Startup, sync completion, chapter selection while paused, and restart while paused never start playback automatically.
 
+A card with only audiobooks opens directly to the book list. A podcast-only card opens Podcasts, and a mixed library opens with Music, Audiobooks and Podcasts visible. To switch categories from a list, tap the list icon in the upper-left corner.
+
 Music retains ordinary MP3/FLAC/WAV folders, album/artist views, M3U/M3U8/XSPF playlists, lyrics, volume and saved selected track. Selecting music starts at its beginning. Podcasts appear under their show; books have their own view. Each spoken item has a separate durable listening position and completion flag on the card. Split files share one timeline, chapter list and progress record. A new rendition of the selected episode or book restores the same position on that timeline. **−30s**, **+30s**, **Chapters** and **Restart** act on that timeline. Pressing Play on a finished item starts again; finishing an episode or book pauses instead of starting another item.
 
 The household service prepares MP3 for spoken audio. This firmware does not decode AAC/M4B. MP3 uses the existing decoder's indexed callback extension; FLAC/WAV retain native decoders and their actual frame-seek APIs. Spoken progress is saved on pause, seek, item changes, completion and orderly shutdown, and periodically during playback. An abrupt loss of power may lose roughly the last eight seconds. A failed progress write pauses with a card-space message rather than silently moving to another item.
+
+Tap **Speed** on the spoken Now Playing screen to adjust playback from 0.75× to 2.00× with pitch preserved. The player remembers the spoken speed across restarts. Chapters, jump controls and bookmarks use the original source timeline. Music keeps its normal speed.
 
 ## Remove a download
 

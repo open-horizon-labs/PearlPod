@@ -6,9 +6,10 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 audio = (root / 'main/audio.c').read_text()
 init = audio[audio.index('static esp_err_t dac_init('):audio.index('static bool save(')]
-emit = audio[audio.index('static bool emit('):audio.index('static bool wait_playing(')]
+emit = audio[audio.index('static bool write_output('):audio.index('static bool drain_stretch(')]
 seams = r'''
 #include "audio_volume.h"
+#include "playback_speed.h"
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -43,7 +44,8 @@ static void error(const char *text){(void)text;assert(0);}
 static bool service(int current){(void)current;return true;}
 static int32_t output[4096],captured[8192];static size_t count;
 static double phase;static int16_t previous[2];static bool have_previous;
-static uint64_t frames_written;static uint32_t timeline_start;
+static uint64_t frames_written;static uint32_t timeline_start,timeline_end;
+static unsigned source_speed=100;
 static int i2s_channel_write(int handle,const void *data,size_t bytes,size_t *done,int timeout){
  (void)handle;(void)timeout;assert(count+bytes/4<=8192);
  memcpy(captured+count,data,bytes);count+=bytes/4;*done=bytes;return ESP_OK;
@@ -79,6 +81,9 @@ int main(void){
    if(volume==100){assert(captured[0]==32767*65536);assert(captured[1]==INT32_MIN);}
   }
  }
+ count=0;frames_written=0;timeline_start=75000;timeline_end=75100;source_speed=150;
+ assert(write_output(4096,0)&&state.milliseconds==75064);
+ assert(write_output(4096,0)&&state.milliseconds==75100);
  puts("Actual DAC modes, unity full scale, mute, monotonic gain and peak PCM emission: PASS");
 }
 '''

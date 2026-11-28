@@ -1,5 +1,7 @@
 #include "player.h"
 #include "media.h"
+#include "playback_speed.h"
+#include "sonic.h"
 #include <limits.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -32,7 +34,7 @@
 static pearl_library *library;
 static QueueHandle_t commands;
 static SemaphoreHandle_t state_lock;
-static pearl_state state={.track=-1,.volume=20,.paused=true};
+static pearl_state state={.track=-1,.volume=20,.speed_percent=100,.paused=true};
 static i2s_chan_handle_t tx;
 static int cs_addr=-1;
 static atomic_bool stopping,detached,worker_running,preferences_running;
@@ -43,15 +45,16 @@ static int active_collection=-1,collection_position;
 static unsigned playback_epoch,decode_epoch;
 static nvs_handle_t prefs;
 static bool prefs_open;
-static int persisted_track=-2,persisted_volume=-2;
+static int persisted_track=-2,persisted_volume=-2,persisted_speed=-2;
 static SemaphoreHandle_t prefs_lock;
 typedef struct {int kind,value,position;} command;
-enum {PLAY,TOGGLE,STEP,VOLUME,STOP,COLLECTION,DETACH,ATTACH,SEEK,SEEK_TO,CHAPTER};
+enum {PLAY,TOGGLE,STEP,VOLUME,STOP,COLLECTION,DETACH,ATTACH,SEEK,SEEK_TO,CHAPTER,SPEED};
 static void send(int kind,int value){if(commands){command c={.kind=kind,.value=value};if(xQueueSend(commands,&c,0)!=pdTRUE)ESP_LOGW("player","command queue full");}}
 void pearl_audio_play(int i){send(PLAY,i);}
 void pearl_audio_seek(int seconds){send(SEEK,seconds);}
 void pearl_audio_seek_to(uint32_t milliseconds){send(SEEK_TO,(int)milliseconds);}
 void pearl_audio_chapter(unsigned chapter){send(CHAPTER,(int)chapter);}
+void pearl_audio_speed(int percent){send(SPEED,percent);}
 void pearl_audio_play_collection(int collection,int position){if(!commands||collection<0||position<0)return;command c={.kind=COLLECTION,.value=collection,.position=position};if(xQueueSend(commands,&c,0)!=pdTRUE)ESP_LOGW("player","command queue full");} void pearl_audio_toggle(void){send(TOGGLE,0);}
 void pearl_audio_step(int d){send(STEP,d);} void pearl_audio_volume(int d){send(VOLUME,d);}
 pearl_state pearl_audio_state(void){pearl_state s;if(!state_lock)return state;xSemaphoreTake(state_lock,portMAX_DELAY);s=state;xSemaphoreGive(state_lock);return s;}
@@ -103,8 +106,9 @@ static bool save(void){
     if(detached||!library){xSemaphoreGive(prefs_lock);return true;}
     pearl_state s=pearl_audio_state();
     bool ok=pearl_media_progress_save(library,s.track,s.milliseconds,s.completed);
-    if(prefs_open&&(persisted_track!=s.track||persisted_volume!=s.volume)){
+    if(prefs_open&&(persisted_track!=s.track||persisted_volume!=s.volume||persisted_speed!=s.speed_percent)){
         esp_err_t result=nvs_set_i32(prefs,"volume",s.volume);
+        if(result==ESP_OK&&persisted_speed!=s.speed_percent)result=nvs_set_i32(prefs,"speed",s.speed_percent);
         if(result==ESP_OK&&pearl_track_playable(library,s.track)){
             const media_item *item=pearl_media_item(library,s.track);
             const char *selection=library->tracks[s.track].path;
@@ -117,7 +121,7 @@ static bool save(void){
         }
         if(result==ESP_OK)result=nvs_commit(prefs);
         if(result!=ESP_OK)ok=false;
-        else{persisted_track=s.track;persisted_volume=s.volume;}
+        else{persisted_track=s.track;persisted_volume=s.volume;persisted_speed=s.speed_percent;}
     }
     xSemaphoreGive(prefs_lock);
     if(!ok)error("Cannot save listening place. Check card space.");
@@ -169,7 +173,7 @@ static void preference_task(void *arg){
         vTaskDelay(pdMS_TO_TICKS(100));
         if(++ticks<30)continue;
         ticks=0;pearl_state s=pearl_audio_state();
-        if(s.track!=last.track||s.volume!=last.volume||s.paused!=last.paused||s.completed!=last.completed||(s.spoken&&s.milliseconds/5000!=last.milliseconds/5000)){save();last=s;}
+        if(s.track!=last.track||s.volume!=last.volume||s.speed_percent!=last.speed_percent||s.paused!=last.paused||s.completed!=last.completed||(s.spoken&&s.milliseconds/5000!=last.milliseconds/5000)){save();last=s;}
     }
     preferences_running=false;vTaskDelete(NULL);
 }
@@ -186,10 +190,14 @@ static void command_apply(command c){
     else if(c.kind==SEEK){int64_t target=(int64_t)s.milliseconds+(int64_t)c.value*1000;seek_position(&s,target<0?0:target>UINT32_MAX?UINT32_MAX:(uint32_t)target);}
     else if(c.kind==SEEK_TO)seek_position(&s,(uint32_t)c.value);
     else if(c.kind==CHAPTER){const media_item *item=pearl_media_item(library,s.track);if(item&&c.value>=0&&(unsigned)c.value<item->chapter_count)seek_position(&s,item->chapters[c.value].start_ms);}
+    else if(c.kind==SPEED){
+        if(!s.spoken||!pearl_speed_valid(c.value)||s.speed_percent==c.value)return;
+        s.speed_percent=c.value;s.seeking=!s.paused;s.error[0]=0;playback_epoch++;
+    }
     else if(c.kind==VOLUME)s.volume=pearl_volume(s.volume,c.value,PEARL_VOLUME_MAX);
     else if(c.kind==STOP){s.paused=true;stopping=true;}
     publish(s);
-    if(c.kind==TOGGLE||c.kind==SEEK||c.kind==SEEK_TO||c.kind==CHAPTER||c.kind==STOP)save();
+    if(c.kind==TOGGLE||c.kind==SEEK||c.kind==SEEK_TO||c.kind==CHAPTER||c.kind==SPEED||c.kind==STOP)save();
 }
 static bool service(int current){command c;while(xQueueReceive(commands,&c,0)==pdTRUE)command_apply(c);pearl_state s=pearl_audio_state();return !stopping && !detached && s.track==current && decode_epoch==playback_epoch;}
 /* CPU sample buffers are not I2S DMA buffers: i2s_channel_write copies them.
@@ -200,7 +208,20 @@ static double phase;
 static int16_t previous[2];
 static bool have_previous;
 static uint64_t frames_written;
-static uint32_t timeline_start;
+static uint32_t timeline_start,timeline_end;
+static unsigned source_speed;
+static bool write_output(size_t count,int current){
+    size_t bytes=0;
+    if(i2s_channel_write(tx,output,count*sizeof(*output),&bytes,1000)!=ESP_OK||bytes!=count*sizeof(*output)){
+        error("Audio output interrupted");return false;
+    }
+    frames_written+=count/2;
+    pearl_state s=pearl_audio_state();
+    uint64_t position=timeline_start+pearl_speed_source_ms(frames_written,source_speed);
+    s.milliseconds=timeline_end&&position>timeline_end?timeline_end:(uint32_t)position;
+    s.seconds=s.milliseconds/1000;publish(s);
+    return service(current);
+}
 static bool emit(const int16_t *samples,size_t frames,unsigned channels,unsigned rate,int current){
     if(!rate||rate>192000||!channels||channels>2){error("Unsupported audio format");return false;}
     pearl_state initial=pearl_audio_state();
@@ -212,13 +233,19 @@ static bool emit(const int16_t *samples,size_t frames,unsigned channels,unsigned
         while(phase<1.0){
             output[used++]=pearl_volume_slot(previous[0]+(l-previous[0])*phase,gain);
             output[used++]=pearl_volume_slot(previous[1]+(r-previous[1])*phase,gain);
-            phase+=step;frames_written++;
-            if(used==4096){size_t bytes=0;if(i2s_channel_write(tx,output,used*sizeof(*output),&bytes,1000)!=ESP_OK||bytes!=used*sizeof(*output)){error("Audio output interrupted");return false;}used=0;if(!service(current))return false;}
+            phase+=step;
+            if(used==4096){if(!write_output(used,current))return false;used=0;}
         }
         phase-=1.0;previous[0]=l;previous[1]=r;
     }
-    if(used){size_t bytes=0;if(i2s_channel_write(tx,output,used*sizeof(*output),&bytes,1000)!=ESP_OK||bytes!=used*sizeof(*output)){error("Audio output interrupted");return false;}}
-    pearl_state s=pearl_audio_state();s.milliseconds=timeline_start+frames_written/48;s.seconds=s.milliseconds/1000;publish(s);return true;
+    return !used||write_output(used,current);
+}
+static bool drain_stretch(sonicStream stretch,unsigned channels,unsigned rate,int current){
+    int frames;
+    while((frames=sonicReadShortFromStream(stretch,pcm,MINIMP3_MAX_SAMPLES_PER_FRAME/channels))>0){
+        if(!emit(pcm,frames,channels,rate,current))return false;
+    }
+    return true;
 }
 static bool wait_playing(int current){
     while(service(current)){
@@ -234,9 +261,17 @@ static int seek_mp3(uint64_t offset,void *context){mp3_source *source=context;re
 static bool decode(const char *path,int current){
     decode_epoch=playback_epoch;
     const char *ext=strrchr(path,'.');phase=0;have_previous=false;
-    pearl_state initial=pearl_audio_state();timeline_start=pearl_media_start(library,current);
-    uint32_t offset=initial.milliseconds>timeline_start?initial.milliseconds-timeline_start:0;
-    frames_written=(uint64_t)offset*48;
+    pearl_state initial=pearl_audio_state();
+    uint32_t segment_start=pearl_media_start(library,current);
+    uint32_t offset=initial.milliseconds>segment_start?initial.milliseconds-segment_start:0;
+    timeline_start=segment_start+offset;timeline_end=0;frames_written=0;
+    source_speed=initial.spoken&&pearl_speed_valid(initial.speed_percent)?initial.speed_percent:100;
+    if(initial.spoken){
+        const media_item *item=pearl_media_item(library,current);
+        const media_representation *rep=media_item_representation(item,"mp3");
+        unsigned part=library->tracks[current].media_segment;
+        if(rep&&part<rep->count)timeline_end=segment_start+rep->segments[part].duration_ms;
+    }
     initial.seeking=offset!=0;publish(initial);
     if(ext&&!strcasecmp(ext,".flac")){
         pearl_flac_stream stream;drflac *f=pearl_flac_open(path,&stream);if(!f){error("Can't read this FLAC. Choose another track.");return false;}
@@ -261,6 +296,13 @@ static bool decode(const char *path,int current){
     if(!opened||decoder->info.hz<8000||decoder->info.hz>192000||decoder->info.channels<1||decoder->info.channels>2){mp3dec_ex_close(decoder);free(decoder);fclose(f);if(!source.canceled)error("Can't read this MP3");return false;}
     uint64_t sample=(uint64_t)offset*decoder->info.hz*decoder->info.channels/1000;
     if(mp3dec_ex_seek(decoder,sample)){mp3dec_ex_close(decoder);free(decoder);fclose(f);if(!source.canceled)error("Cannot resume this MP3");return false;}
+    unsigned channels=decoder->info.channels,rate=decoder->info.hz;
+    sonicStream stretch=NULL;
+    if(source_speed!=100){
+        stretch=sonicCreateStream(rate,channels);
+        if(!stretch){mp3dec_ex_close(decoder);free(decoder);fclose(f);error("Not enough memory to change playback speed.");return false;}
+        sonicSetSpeed(stretch,source_speed/100.0f);
+    }
     initial=pearl_audio_state();initial.seeking=false;
     if(!initial.duration_ms&&decoder->samples)initial.duration_ms=decoder->samples*1000/decoder->info.hz/decoder->info.channels;
     publish(initial);
@@ -268,13 +310,24 @@ static bool decode(const char *path,int current){
     while(wait_playing(current)) {
         size_t samples=mp3dec_ex_read(decoder,pcm,MINIMP3_MAX_SAMPLES_PER_FRAME);
         if(source.canceled)break;
-        if(!samples){if(decoder->last_error||ferror(f))error("Card read failed. Try Play again.");else eof=true;break;}
-        if(!emit(pcm,samples/decoder->info.channels,decoder->info.channels,decoder->info.hz,current))break;
+        if(!samples){
+            if(decoder->last_error||ferror(f))error("Card read failed. Try Play again.");
+            else if(!stretch)eof=true;
+            else if(!sonicFlushStream(stretch))error("Playback speed processing failed.");
+            else eof=drain_stretch(stretch,channels,rate,current);
+            break;
+        }
+        if(!stretch){if(!emit(pcm,samples/channels,channels,rate,current))break;}
+        else{
+            if(!sonicWriteShortToStream(stretch,pcm,samples/channels)){error("Playback speed processing failed.");break;}
+            if(!drain_stretch(stretch,channels,rate,current))break;
+        }
     }
+    if(stretch)sonicDestroyStream(stretch);
     mp3dec_ex_close(decoder);free(decoder);fclose(f);return eof;
 }
 static void task(void *arg){
-    if(nvs_open("pearl",NVS_READWRITE,&prefs)==ESP_OK){prefs_open=true;int32_t v;pearl_state s=pearl_audio_state();if(nvs_get_i32(prefs,"volume",&v)==ESP_OK)s.volume=pearl_volume(v,0,PEARL_VOLUME_MAX);restore_selection(&s);publish(s);}
+    if(nvs_open("pearl",NVS_READWRITE,&prefs)==ESP_OK){prefs_open=true;int32_t v;pearl_state s=pearl_audio_state();if(nvs_get_i32(prefs,"volume",&v)==ESP_OK)s.volume=pearl_volume(v,0,PEARL_VOLUME_MAX);if(nvs_get_i32(prefs,"speed",&v)==ESP_OK&&pearl_speed_valid(v))s.speed_percent=v;restore_selection(&s);publish(s);}
     preferences_running=true;
     if(xTaskCreate(preference_task,"preferences",6144,NULL,1,NULL)!=pdPASS)preferences_running=false;
     esp_err_t e=dac_init();if(e){error("Audio hardware not ready. Check the board variant.");goto stopped;}
@@ -324,7 +377,7 @@ void pearl_audio_start(pearl_library *l){
     if(!commands)commands=xQueueCreate(16,sizeof(command));
     if(!state_lock||!prefs_lock||!reload_done||!commands){error("Not enough memory for playback");return;}
     xQueueReset(commands);stopping=detached=false;detach_signaled=false;active_collection=-1;
-    pearl_state s=pearl_audio_state();s.ready=false;select_position(&s,-1,false,false);persisted_track=persisted_volume=-2;publish(s);
+    pearl_state s=pearl_audio_state();s.ready=false;select_position(&s,-1,false,false);persisted_track=persisted_volume=persisted_speed=-2;publish(s);
     worker_running=true;
     if(xTaskCreatePinnedToCore(task,"audio",32768,NULL,5,NULL,1)!=pdPASS){worker_running=false;error("Not enough memory for playback task");}
 }

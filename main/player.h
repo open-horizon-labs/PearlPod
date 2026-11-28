@@ -25,7 +25,7 @@ typedef device_gesture pearl_button;
 typedef enum { BUTTON_NONE,BUTTON_SHORT,BUTTON_LONG } pearl_button_event;
 pearl_button_event pearl_button_update(pearl_button *b,bool pressed,uint32_t now);
 
-typedef struct { int track,volume; bool paused,ready,completed,seeking,spoken; uint32_t seconds,milliseconds,duration_ms; char error[120]; } pearl_state;
+typedef struct { int track,volume,speed_percent; bool paused,ready,completed,seeking,spoken; uint32_t seconds,milliseconds,duration_ms; char error[120]; } pearl_state;
 void pearl_audio_start(pearl_library *lib);
 void pearl_audio_play(int track);
 void pearl_audio_play_collection(int collection,int position);
@@ -47,6 +47,7 @@ void pearl_audio_volume(int delta);
 void pearl_audio_seek(int seconds);
 void pearl_audio_seek_to(uint32_t milliseconds);
 void pearl_audio_chapter(unsigned chapter);
+void pearl_audio_speed(int percent);
 void pearl_audio_shutdown(void);
 pearl_state pearl_audio_state(void);
 void pearl_ui_start(void);
