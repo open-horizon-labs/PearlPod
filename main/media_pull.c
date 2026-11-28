@@ -2,10 +2,12 @@
 #include "player.h"
 #include "media_library.h"
 #include "media_transfer.h"
+#include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mbedtls/sha256.h"
+#include "mbedtls/platform_util.h"
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -21,6 +23,7 @@ typedef struct {
  esp_http_client_handle_t client;
  char url[PULL_URL],range[96],etag[128],expected[65];
  const char *root;
+ const char *authorization;
  bool owned_path;
  bool (*cancelled)(void);
  void (*report)(const pearl_transfer_info *);
@@ -34,7 +37,11 @@ static esp_err_t event(esp_http_client_event_t *e){transfer *t=e->user_data;if(e
 static bool open_http(void *arg,uint32_t offset,const char *if_range,media_transfer_response *out){
  transfer *t=arg;t->range[0]=t->etag[0]=0;
  esp_http_client_config_t cfg={.url=t->url,.timeout_ms=5000,.buffer_size=4096,.buffer_size_tx=1024,.disable_auto_redirect=true,.event_handler=event,.user_data=t};
+ if(t->authorization)cfg.crt_bundle_attach=esp_crt_bundle_attach;
  t->client=esp_http_client_init(&cfg);if(!t->client)return false;
+ if(t->authorization&&esp_http_client_set_header(t->client,"Authorization",t->authorization)!=ESP_OK){
+  esp_http_client_cleanup(t->client);t->client=NULL;return false;
+ }
  esp_http_client_set_header(t->client,"Accept-Encoding","identity");
  if(offset){char range[48];snprintf(range,sizeof(range),"bytes=%lu-",(unsigned long)offset);esp_http_client_set_header(t->client,"Range",range);esp_http_client_set_header(t->client,"If-Range",if_range);}
  if(esp_http_client_open(t->client,0)!=ESP_OK){esp_http_client_cleanup(t->client);t->client=NULL;return false;}
@@ -83,12 +90,25 @@ static bool object(transfer *t,const char *base,const char *revision,const char 
  if(!ownership(t->root,path,true))return false;
  t->info.completed_bytes+=bytes;t->info.file_bytes=0;return true;
 }
-pearl_pull_result pearl_media_pull(const char *base,const char *root,bool (*cancelled)(void),void (*progress)(const pearl_transfer_info *),char *error,unsigned error_bytes){
+pearl_pull_result pearl_media_pull(const char *base,const char *root,const char *key,bool (*cancelled)(void),void (*progress)(const pearl_transfer_info *),char *error,unsigned error_bytes){
  transfer t={.root=root,.cancelled=cancelled,.report=progress};media_transfer_response response;media_catalog *catalog=NULL;char *json=NULL;void *buffer=NULL;pearl_pull_result result=PEARL_PULL_FAILED;
+ char *authorization=NULL;
  if(error_bytes)error[0]=0;
- if(snprintf(t.url,sizeof(t.url),"%s/media-library/v1/catalog?device=pearlpod",base)>=(int)sizeof(t.url))goto done;
+ if(key){
+  if(strncmp(base,"https://",8)||!*key){if(error_bytes)snprintf(error,error_bytes,"Account sync requires an HTTPS library address.");goto done;}
+  size_t length=sizeof("Bearer ")+strlen(key);
+  authorization=malloc(length);if(!authorization)goto done;
+  snprintf(authorization,length,"Bearer %s",key);
+  t.authorization=authorization;
+ }
+ const char *catalog_path=key?"listener/catalog?device=pearlpod":"catalog?device=pearlpod&scope=music";
+ if(snprintf(t.url,sizeof(t.url),"%s/media-library/v1/%s",base,catalog_path)>=(int)sizeof(t.url))goto done;
  if(!open_http(&t,0,NULL,&response))goto done;
- if(response.status==404){result=PEARL_PULL_UNSUPPORTED;goto done;}
+ if(response.status==404&&!key){result=PEARL_PULL_UNSUPPORTED;goto done;}
+ if(key&&(response.status==401||response.status==403||response.status==404)){
+  if(error_bytes)snprintf(error,error_bytes,"%s",response.status==404?"This library server does not support account sync.":"Check the Audiobookshelf account key and download access.");
+  goto done;
+ }
  if(response.status!=200){if(error_bytes)snprintf(error,error_bytes,response.status==503?"Library preparation pending. Try sync again shortly.":"Library server returned HTTP %d",response.status);goto done;}
  if(response.length>MEDIA_LIBRARY_JSON_BYTES||response.length==0)goto done;
  json=malloc(MEDIA_LIBRARY_JSON_BYTES+1);if(!json)goto done;
@@ -112,6 +132,7 @@ pearl_pull_result pearl_media_pull(const char *base,const char *root,bool (*canc
  t.info.playlists_ready=1;snprintf(t.info.kind,sizeof(t.info.kind),"saved");if(progress)progress(&t.info);result=PEARL_PULL_OK;
 done:
  close_http(&t);media_library_free(catalog);free(json);free(buffer);
+ if(authorization){mbedtls_platform_zeroize(authorization,strlen(authorization));free(authorization);}
  if(canceled(&t))result=PEARL_PULL_CANCELED;
  if(result==PEARL_PULL_FAILED&&error_bytes&&!error[0])snprintf(error,error_bytes,"Sync interrupted or card full. Existing music is safe; retry resumes.");
  return result;

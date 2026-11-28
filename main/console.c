@@ -5,6 +5,7 @@
 #include "sync.h"
 #include "tracer.h"
 #include "power.h"
+#include "mbedtls/platform_util.h"
 #include "esp_timer.h"
 #include "esp_attr.h"
 #include "driver/usb_serial_jtag.h"
@@ -43,6 +44,7 @@ static void run(const char *line){
  else if(!strcmp(line,"sync cancel"))pearl_sync_cancel();
  else if(!strcmp(line,"sync"))pearl_sync_start();
  else if(!strncmp(line,"sync source ",12))printf("PEARL sync source saved=%d\n",pearl_sync_source(line+12));
+ else if(!strncmp(line,"sync account ",13))printf("PEARL sync account saved=%d\n",pearl_sync_account(line+13));
  else if(!strcmp(line,"sync trace")){static EXT_RAM_BSS_ATTR char trace[1536];pearl_sync_trace(trace,sizeof(trace));printf("PEARL sync trace %s\n",trace);}
  else if(!strcmp(line,"sync status")){char msg[512];pearl_sync_status(msg,sizeof(msg));pearl_sync_view s=pearl_sync_snapshot();printf("PEARL sync %s\nPEARL sync progress saved=%u percent=%u busy=%d complete=%d\n",msg,s.playlists_ready,s.percent,s.busy,s.complete);}
  else if(!strcmp(line,"wifi portal"))printf("PEARL captive active=%d dns_replies=%u\n",pearl_captive_dns_active(),pearl_captive_dns_replies());
@@ -55,5 +57,19 @@ static void run(const char *line){
  else printf("PEARL commands: status, list, groups, play N, playgroup N P, rescan, pause, next, prev, volume N, buttons, memory, power, wifi setup/scan/connect/off/status, sync, sync status, sync source URL, trace start/status/stop/events/sd/net URL/cancel\n");
  fflush(stdout);
 }
-static void task(void *arg){char line[256];unsigned n=0;while(1){int c=getchar();if(c==EOF){clearerr(stdin);vTaskDelay(pdMS_TO_TICKS(20));continue;}pearl_power_usb_activity();if(c=='\r'||c=='\n'){if(n){line[n]=0;run(line);n=0;}}else if(n<sizeof(line)-1)line[n++]=c;}}
+static void task(void *arg){
+ char line[576];unsigned n=0;bool overflow=false;
+ while(1){
+  int c=getchar();
+  if(c==EOF){clearerr(stdin);vTaskDelay(pdMS_TO_TICKS(20));continue;}
+  pearl_power_usb_activity();
+  if(c=='\r'||c=='\n'){
+   if(overflow){puts("PEARL command too long");fflush(stdout);}
+   else if(n){line[n]=0;run(line);}
+   mbedtls_platform_zeroize(line,n);
+   n=0;overflow=false;
+  }else if(c==0||n==sizeof(line)-1)overflow=true;
+  else if(!overflow)line[n++]=c;
+ }
+}
 void pearl_console_start(pearl_library *l){lib=l;gpio_set_direction(47,GPIO_MODE_INPUT);gpio_pullup_en(47);xTaskCreate(task,"console",6144,NULL,1,NULL);}

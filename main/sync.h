@@ -23,4 +23,5 @@ void pearl_sync_cancel(void);
 void pearl_sync_trace(char *out,unsigned size);
 bool pearl_sync_probe_start(const char *url);
 bool pearl_sync_source(const char *url);
+bool pearl_sync_account(const char *settings);
 #endif

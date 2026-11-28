@@ -13,6 +13,7 @@
 #include "ftp.h"
 #include "library_index.h"
 #include "managed.h"
+#include "mbedtls/platform_util.h"
 #include "mdns.h"
 #include "network.h"
 #include "nvs.h"
@@ -24,6 +25,10 @@
 #include <unistd.h>
 static atomic_bool busy, cancel;
 static char probe_url[161];
+typedef struct {
+  char url[161];
+  char key[385];
+} sync_account;
 
 static atomic_int stage;
 
@@ -137,6 +142,35 @@ bool pearl_sync_source(const char *url) {
   nvs_close(h);
   return e == ESP_OK;
 }
+bool pearl_sync_account(const char *settings) {
+  if(pearl_sync_busy())return false;
+  sync_account account={0};
+  bool clear=!strcmp(settings,"clear");
+  if(!clear){
+    const char *separator=strchr(settings,' ');
+    if(!separator)return false;
+    size_t url_size=separator-settings;
+    const char *key=separator+1;
+    const char *url_chars="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:_/[]";
+    const char *key_chars="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~+/=";
+    if(url_size<=8||url_size>=sizeof(account.url)||strncmp(settings,"https://",8)||settings[8]=='/'||
+       strspn(settings,url_chars)!=url_size||!*key||strlen(key)>=sizeof(account.key)||
+       strspn(key,key_chars)!=strlen(key))return false;
+    if(settings[url_size-1]=='/')url_size--;
+    memcpy(account.url,settings,url_size);
+    strcpy(account.key,key);
+  }
+  nvs_handle_t handle;
+  esp_err_t result=nvs_open("pearl_sync",NVS_READWRITE,&handle);
+  if(result==ESP_OK){
+    result=clear?nvs_erase_key(handle,"abs_account"):nvs_set_blob(handle,"abs_account",&account,sizeof(account));
+    if(clear&&result==ESP_ERR_NVS_NOT_FOUND)result=ESP_OK;
+    if(result==ESP_OK)result=nvs_commit(handle);
+    nvs_close(handle);
+  }
+  mbedtls_platform_zeroize(&account,sizeof(account));
+  return result==ESP_OK;
+}
 extern void pearl_ftp_close(void);
 
 static __attribute__((noinline)) bool connected(void) {
@@ -181,6 +215,7 @@ static void task(void *arg) {
   (void)arg;
   bool ftp = false, dns = false, success = false, card_full = false, audio_released=false, refresh_library=true, index_invalidated=false;
   int failure=6;
+  sync_account account={0};
   int64_t session_start=esp_timer_get_time();
   stage = 1;
   unsigned audio_before=heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
@@ -213,7 +248,18 @@ static void task(void *arg) {
   else if (nvs_open("pearl_sync", NVS_READONLY, &h) == ESP_OK) {
     size_t n = sizeof(saved);
     nvs_get_str(h, "source", saved, &n);
+    n=sizeof(account);
+    esp_err_t account_result=nvs_get_blob(h,"abs_account",&account,&n);
     nvs_close(h);
+    if(account_result!=ESP_ERR_NVS_NOT_FOUND&&(account_result!=ESP_OK||n!=sizeof(account)||
+       !memchr(account.url,0,sizeof(account.url))||!memchr(account.key,0,sizeof(account.key))||
+       strncmp(account.url,"https://",8)||!account.key[0])){
+      universal_pull=true;
+      taskENTER_CRITICAL(&progress_lock);
+      snprintf(pull_error,sizeof(pull_error),"Reconfigure the Audiobookshelf account over USB.");
+      taskEXIT_CRITICAL(&progress_lock);
+      goto done;
+    }
   }
   if (mdns_init() == ESP_OK) {
     dns = true;
@@ -228,14 +274,15 @@ static void task(void *arg) {
     mdns_service_add("PearlPod", "_pearlpod", "_tcp", 80, txt, 2);
 
   }
-  if(!probe_url[0])choose_library(url,sizeof(url),saved,dns);
+  if(account.key[0])snprintf(url,sizeof(url),"%s",account.url);
+  else if(!probe_url[0])choose_library(url,sizeof(url),saved,dns);
   discovery_us=esp_timer_get_time()-discovery_start;
   if (!url[0]) { failure=10; goto done; }
   ESP_LOGW("sync","Selected library %s",url);
 
   if(!probe_url[0]) {
     stage=3;universal_pull=true;
-    char error_detail[160];pearl_pull_result pull=pearl_media_pull(url,"/sdcard/music",pull_cancelled,pull_progress,error_detail,sizeof(error_detail));
+    char error_detail[160];pearl_pull_result pull=pearl_media_pull(url,"/sdcard/music",account.key[0]?account.key:NULL,pull_cancelled,pull_progress,error_detail,sizeof(error_detail));
     taskENTER_CRITICAL(&progress_lock);memcpy(pull_error,error_detail,sizeof(pull_error));taskEXIT_CRITICAL(&progress_lock);
     if(pull==PEARL_PULL_OK){success=true;refresh_library=true;goto done;}
     if(pull!=PEARL_PULL_UNSUPPORTED){failure=6;goto done;}
@@ -384,6 +431,7 @@ static void task(void *arg) {
   if (!success && !card_full && !connected()) failure=14;
   else if (!success && esp_timer_get_time()-start>=limit) failure=15;
 done:
+  mbedtls_platform_zeroize(&account,sizeof(account));
   if (ftp)
     pearl_ftp_close();
 
