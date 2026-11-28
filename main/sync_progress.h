@@ -19,7 +19,7 @@ typedef struct {
 typedef struct {
   char title[96], detail[96], context[160], count[80], timing[96];
   unsigned percent, playlists_ready;
-  bool determinate, busy, complete;
+  bool determinate, busy, complete, needs_wifi;
 } pearl_sync_view;
 
 void pearl_progress_reset(pearl_transfer_progress *p);

@@ -9,13 +9,15 @@ typedef device_wifi_state pearl_network_state;
 static inline pearl_network_state pearl_network_snapshot(void) {
   return (pearl_network_state){.message = "WiFi is off"};
 }
-static inline void pearl_network_setup(void) {}
+static unsigned host_wifi_setup_requests;
+static inline void pearl_network_setup(void) { host_wifi_setup_requests++; }
 static inline void pearl_network_connect(void) {}
 static inline void pearl_network_off(void) {}
 #else
 void pearl_network_init(void);
 bool pearl_network_enabled(void);
 bool pearl_network_connected(void);
+device_wifi_profiles_state pearl_network_profiles(void);
 pearl_network_state pearl_network_snapshot(void);
 void pearl_network_setup(void);
 void pearl_network_connect(void);

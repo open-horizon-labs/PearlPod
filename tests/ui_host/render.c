@@ -42,6 +42,11 @@ int main(int argc,char **argv){assert(argc==2);lv_init();static lv_color_t draw[
  pearl_ui_power(false);assert(!lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
  pearl_ui_battery_update(0);assert(lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
  page=-4;render();snprintf(path,sizeof(path),"%s/library.ppm",argv[1]);capture(path);
+ host_sync_view=(pearl_sync_view){.title="WiFi setup needed",.context="Connect this player to your home WiFi, then start sync.",.needs_wifi=true};
+ page=-7;render();tick(NULL);lv_obj_update_layout(body);
+ assert(!host_wifi_setup_requests&&!strcmp(lv_label_get_text(lv_obj_get_child(sync_action,0)),"Set up WiFi"));
+ snprintf(path,sizeof(path),"%s/sync-wifi-setup.ppm",argv[1]);capture(path);
+ tap(200,328);assert(page==-5&&host_wifi_setup_requests==1);
  host_sync_view=(pearl_sync_view){.title="Ready to sync",.detail="Bring your playlists along",.context="Add PP: playlists in Plex. Keep the library computer running. Pause music before starting."};
  page=-7;render();snprintf(path,sizeof(path),"%s/sync.ppm",argv[1]);capture(path);assert(sync_info&&sync_action);lv_obj_update_layout(lv_scr_act());assert(lv_obj_get_y(sync_action)+lv_obj_get_height(sync_action)<=304);assert(lv_obj_has_flag(sync_bar,LV_OBJ_FLAG_HIDDEN));
  host_sync_view=(pearl_sync_view){.title="After-school adventures",.detail="You Say Run",.context="Yuki Hayashi / Sample soundtrack",.count="Overall: 12 of 48 songs",.timing="Whole sync: about 3 min left",.percent=36,.determinate=true,.busy=true,.playlists_ready=1};

@@ -88,6 +88,7 @@ void pearl_network_init(void) {
 pearl_network_state pearl_network_snapshot(void){return device_wifi_snapshot();}
 bool pearl_network_enabled(void){return device_wifi_enabled();}
 bool pearl_network_connected(void){return device_wifi_connected();}
+device_wifi_profiles_state pearl_network_profiles(void){return device_wifi_get_profiles_state();}
 void pearl_network_setup(void){device_wifi_setup();}
 void pearl_network_connect(void){device_wifi_connect();}
 void pearl_network_scan(void){device_wifi_scan();}

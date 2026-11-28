@@ -133,6 +133,7 @@ static void sync_action_click(lv_event_t *e){
     (void)e;
     pearl_sync_view s=pearl_sync_snapshot();
     if(s.busy)pearl_sync_cancel();
+    else if(s.needs_wifi){wifi_open(e);wifi_setup(e);}
     else if(s.complete&&lib){navigate(-4);}
     else pearl_sync_start();
 }
@@ -376,9 +377,9 @@ static void tick(lv_timer_t *timer){
         lv_obj_set_height(sync_context,s.count[0]?44:102);
         if(s.determinate)lv_obj_clear_flag(sync_bar,LV_OBJ_FLAG_HIDDEN);else lv_obj_add_flag(sync_bar,LV_OBJ_FLAG_HIDDEN);
         lv_bar_set_value(sync_bar,s.percent,LV_ANIM_OFF);
-        lv_label_set_text(lv_obj_get_child(sync_action,0),s.busy?"Cancel sync":s.complete?"Open library":"Start sync");
+        lv_label_set_text(lv_obj_get_child(sync_action,0),s.busy?"Cancel sync":s.needs_wifi?"Set up WiFi":s.complete?"Open library":"Start sync");
         char ready[64];snprintf(ready,sizeof(ready),"%u playlist%s saved",s.playlists_ready,s.playlists_ready==1?"":"s");
-        lv_label_set_text(hint,s.playlists_ready?ready:"Only changed files are copied.");
+        lv_label_set_text(hint,s.needs_wifi?"":s.playlists_ready?ready:"Only changed files are copied.");
     }
     if(!lib)return;
     pearl_state s=pearl_audio_state();show_speed(s.speed_percent);if(page!=-6&&s.track!=lyric_track&&lyrics.text){pearl_lyrics_free(&lyrics);lyric_track=-1;}char text[160];snprintf(text,sizeof(text),"Vol %d",s.volume);lv_label_set_text(volume_label,text);

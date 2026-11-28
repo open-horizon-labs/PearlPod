@@ -83,9 +83,21 @@ static const char *messages[] = {
  "Card is busy\nWait for the card operation to finish, then try again."
 };
 pearl_sync_view pearl_sync_snapshot(void) {
+  pearl_sync_view view={.busy=atomic_load(&busy)};
+  if(!view.busy){
+    device_wifi_profiles_state profiles=pearl_network_profiles();
+    if(profiles!=DEVICE_WIFI_PROFILES_SAVED&&!pearl_network_connected()){
+      view.needs_wifi=profiles==DEVICE_WIFI_PROFILES_EMPTY;
+      snprintf(view.title,sizeof(view.title),"%s",view.needs_wifi?"WiFi setup needed":"Checking saved WiFi");
+      snprintf(view.context,sizeof(view.context),"%s",view.needs_wifi?
+        "Connect this player to your home WiFi, then start sync.":
+        "Wait a moment, or open WiFi setup from Library.");
+      return view;
+    }
+  }
   pearl_transfer_progress progress;
   char error_copy[160];taskENTER_CRITICAL(&progress_lock);progress=content_progress;memcpy(error_copy,pull_error,sizeof(error_copy));taskEXIT_CRITICAL(&progress_lock);
-  pearl_sync_view view={0};unsigned current=atomic_load(&stage);
+  unsigned current=atomic_load(&stage);
   if(current==3) {
     pearl_progress_view(&progress,(uint32_t)(esp_timer_get_time()/1000),&view);
     if(!progress.known&&atomic_load(&transferred)) {
@@ -462,6 +474,7 @@ done:
 }
 static bool start_sync(const char *override) {
   if (atomic_load(&busy)||pearl_trace_sd_busy()) return false;
+  if (pearl_network_profiles()!=DEVICE_WIFI_PROFILES_SAVED&&!pearl_network_connected()) return false;
   if (!pearl_audio_state().paused) {stage=7;return false;}
   if (atomic_exchange(&busy,true))return false;
   if(pearl_library_changing()){busy=false;stage=16;return false;}
