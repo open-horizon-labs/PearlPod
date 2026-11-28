@@ -10,11 +10,13 @@ cc -D_POSIX_C_SOURCE=200809L -DDOWNLOAD_WRITER_HOST -Wall -Wextra -Werror -Wno-d
 /tmp/pearl-media-pull
 fixture=$(mktemp -d /tmp/pearl-seek.XXXXXX)
 trap 'rm -rf "$fixture" "$media_objects"' EXIT HUP INT TERM
-cc -O1 -fsanitize=address,undefined -I vendor tests/test_mp3_seek.c -lm -o /tmp/pearl-mp3-seek
+cc -O1 -fsanitize=address,undefined '-DMINIMP3_IO_SIZE=(32*1024)' -I vendor tests/test_mp3_seek.c -lm -o /tmp/pearl-mp3-seek
 for channels in 1 2; do
  for mode in cbr vbr; do
   if [ "$mode" = cbr ]; then encoding='-b:a 128k'; else encoding='-q:a 4'; fi
   ffmpeg -v error -f lavfi -i 'sine=frequency=440:duration=4' -ar 44100 -ac "$channels" -c:a libmp3lame $encoding "$fixture/$channels-$mode.mp3"
   /tmp/pearl-mp3-seek "$fixture/$channels-$mode.mp3"
+  ffmpeg -v error -i "$fixture/$channels-$mode.mp3" -map 0:a -c copy -write_xing 0 "$fixture/$channels-$mode-untagged.mp3"
+  /tmp/pearl-mp3-seek "$fixture/$channels-$mode-untagged.mp3"
  done
 done

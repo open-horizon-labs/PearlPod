@@ -22,6 +22,8 @@
 #define MINIMP3_IMPLEMENTATION
 #define MINIMP3_ONLY_MP3
 #define MINIMP3_NO_SIMD
+/* Keep each synchronous card refill within a fraction of the I2S reservoir. */
+#define MINIMP3_IO_SIZE (32*1024)
 #include "minimp3_ex.h"
 #define DR_FLAC_IMPLEMENTATION
 #define DR_FLAC_NO_SIMD
@@ -204,7 +206,7 @@ static bool service(int current){command c;while(xQueueReceive(commands,&c,0)==p
  * Keep scarce internal RAM available for WiFi and direct SD DMA batches. */
 static EXT_RAM_BSS_ATTR int32_t output[4096];
 static EXT_RAM_BSS_ATTR int16_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
-static double phase;
+static uint32_t phase;
 static int16_t previous[2];
 static bool have_previous;
 static uint64_t frames_written;
@@ -226,17 +228,19 @@ static bool emit(const int16_t *samples,size_t frames,unsigned channels,unsigned
     if(!rate||rate>192000||!channels||channels>2){error("Unsupported audio format");return false;}
     pearl_state initial=pearl_audio_state();
     float gain=pearl_volume_gain(initial.volume);
-    size_t used=0;double step=(double)rate/48000.0;
+    size_t used=0;
     for(size_t i=0;i<frames;i++){
         int16_t l=samples[i*channels],r=channels==2?samples[i*channels+1]:l;
         if(!have_previous){previous[0]=l;previous[1]=r;have_previous=true;}
-        while(phase<1.0){
-            output[used++]=pearl_volume_slot(previous[0]+(l-previous[0])*phase,gain);
-            output[used++]=pearl_volume_slot(previous[1]+(r-previous[1])*phase,gain);
-            phase+=step;
+        /* Keep the sample clock exact while interpolating with the S3's float FPU. */
+        while(phase<48000){
+            float fraction=phase*(1.0f/48000.0f);
+            output[used++]=pearl_volume_slot(previous[0]+(l-previous[0])*fraction,gain);
+            output[used++]=pearl_volume_slot(previous[1]+(r-previous[1])*fraction,gain);
+            phase+=rate;
             if(used==4096){if(!write_output(used,current))return false;used=0;}
         }
-        phase-=1.0;previous[0]=l;previous[1]=r;
+        phase-=48000;previous[0]=l;previous[1]=r;
     }
     return !used||write_output(used,current);
 }
@@ -258,7 +262,18 @@ static bool wait_playing(int current){
 typedef struct {FILE *file;int current;bool canceled;} mp3_source;
 static size_t read_mp3(void *buffer,size_t size,void *context){mp3_source *source=context;size_t total=0;while(total<size){if(!service(source->current)){source->canceled=true;break;}size_t chunk=size-total;if(chunk>16384)chunk=16384;size_t n=fread((char *)buffer+total,1,chunk,source->file);total+=n;if(n<chunk)break;}return total;}
 static int seek_mp3(uint64_t offset,void *context){mp3_source *source=context;return offset>LONG_MAX?-1:fseek(source->file,(long)offset,SEEK_SET);}
-static bool decode(const char *path,int current){
+typedef struct {
+    mp3_source source;
+    mp3dec_io_t io;
+    mp3dec_ex_t *decoder;
+} mp3_session;
+
+static void close_mp3(mp3_session *mp3){
+    if(mp3->decoder){mp3dec_ex_close(mp3->decoder);free(mp3->decoder);mp3->decoder=NULL;}
+    if(mp3->source.file){fclose(mp3->source.file);mp3->source.file=NULL;}
+}
+
+static bool decode(const char *path,int current,mp3_session *mp3){
     decode_epoch=playback_epoch;
     const char *ext=strrchr(path,'.');phase=0;have_previous=false;
     pearl_state initial=pearl_audio_state();
@@ -289,18 +304,35 @@ static bool decode(const char *path,int current){
         bool eof=false;while(wait_playing(current)){size_t n=drwav_read_pcm_frames_s16(&f,1024,pcm);if(!n){eof=true;break;}if(!emit(pcm,n,f.channels,f.sampleRate,current))break;}
         drwav_uninit(&f);return eof;
     }
-    FILE *f=fopen(path,"rb");if(!f){error("Track missing. Check the card.");return false;}
-    mp3dec_ex_t *decoder=calloc(1,sizeof(*decoder));if(!decoder){fclose(f);error("Not enough memory to seek MP3");return false;}
-    mp3_source source={.file=f,.current=current};mp3dec_io_t io={.read=read_mp3,.read_data=&source,.seek=seek_mp3,.seek_data=&source};
-    bool opened=mp3dec_ex_open_cb(decoder,&io,MP3D_SEEK_TO_SAMPLE)==0;
-    if(!opened||decoder->info.hz<8000||decoder->info.hz>192000||decoder->info.channels<1||decoder->info.channels>2){mp3dec_ex_close(decoder);free(decoder);fclose(f);if(!source.canceled)error("Can't read this MP3");return false;}
+    mp3->source.canceled=false;
+    bool fresh=!mp3->decoder;
+    if(fresh){
+        FILE *f=fopen(path,"rb");if(!f){error("Track missing. Check the card.");return false;}
+        mp3->source=(mp3_source){.file=f,.current=current};
+        mp3->decoder=calloc(1,sizeof(*mp3->decoder));
+        if(!mp3->decoder){close_mp3(mp3);error("Not enough memory to seek MP3");return false;}
+        mp3->io=(mp3dec_io_t){.read=read_mp3,.read_data=&mp3->source,.seek=seek_mp3,.seek_data=&mp3->source};
+        /* Spoken duration comes from the manifest even if the MP3 has no duration tag. */
+        int flags=MP3D_SEEK_TO_SAMPLE;
+        if(initial.spoken&&timeline_end&&!offset)flags|=MP3D_DO_NOT_SCAN;
+        mp3dec_ex_t *d=mp3->decoder;
+        bool opened=mp3dec_ex_open_cb(d,&mp3->io,flags)==0;
+        if(!opened||mp3->source.canceled||d->info.hz<8000||d->info.hz>192000||d->info.channels<1||d->info.channels>2){
+            close_mp3(mp3);if(!mp3->source.canceled)error("Can't read this MP3");return false;
+        }
+    }
+    mp3dec_ex_t *decoder=mp3->decoder;
     uint64_t sample=(uint64_t)offset*decoder->info.hz*decoder->info.channels/1000;
-    if(mp3dec_ex_seek(decoder,sample)){mp3dec_ex_close(decoder);free(decoder);fclose(f);if(!source.canceled)error("Cannot resume this MP3");return false;}
+    /* Fresh open is already positioned at zero, including encoder priming. */
+    if((!fresh||sample)&&(mp3dec_ex_seek(decoder,sample)||mp3->source.canceled)){
+        /* An interrupted first seek can leave a partly constructed index. */
+        close_mp3(mp3);if(!mp3->source.canceled)error("Cannot resume this MP3");return false;
+    }
     unsigned channels=decoder->info.channels,rate=decoder->info.hz;
     sonicStream stretch=NULL;
     if(source_speed!=100){
         stretch=sonicCreateStream(rate,channels);
-        if(!stretch){mp3dec_ex_close(decoder);free(decoder);fclose(f);error("Not enough memory to change playback speed.");return false;}
+        if(!stretch){close_mp3(mp3);error("Not enough memory to change playback speed.");return false;}
         sonicSetSpeed(stretch,source_speed/100.0f);
     }
     initial=pearl_audio_state();initial.seeking=false;
@@ -309,9 +341,9 @@ static bool decode(const char *path,int current){
     bool eof=false;
     while(wait_playing(current)) {
         size_t samples=mp3dec_ex_read(decoder,pcm,MINIMP3_MAX_SAMPLES_PER_FRAME);
-        if(source.canceled)break;
+        if(mp3->source.canceled)break;
         if(!samples){
-            if(decoder->last_error||ferror(f))error("Card read failed. Try Play again.");
+            if(decoder->last_error||ferror(mp3->source.file))error("Card read failed. Try Play again.");
             else if(!stretch)eof=true;
             else if(!sonicFlushStream(stretch))error("Playback speed processing failed.");
             else eof=drain_stretch(stretch,channels,rate,current);
@@ -324,9 +356,11 @@ static bool decode(const char *path,int current){
         }
     }
     if(stretch)sonicDestroyStream(stretch);
-    mp3dec_ex_close(decoder);free(decoder);fclose(f);return eof;
+    if(eof||ferror(mp3->source.file)||decoder->last_error)close_mp3(mp3);
+    return eof;
 }
 static void task(void *arg){
+    mp3_session mp3={0};
     if(nvs_open("pearl",NVS_READWRITE,&prefs)==ESP_OK){prefs_open=true;int32_t v;pearl_state s=pearl_audio_state();if(nvs_get_i32(prefs,"volume",&v)==ESP_OK)s.volume=pearl_volume(v,0,PEARL_VOLUME_MAX);if(nvs_get_i32(prefs,"speed",&v)==ESP_OK&&pearl_speed_valid(v))s.speed_percent=v;restore_selection(&s);publish(s);}
     preferences_running=true;
     if(xTaskCreate(preference_task,"preferences",6144,NULL,1,NULL)!=pdPASS)preferences_running=false;
@@ -340,9 +374,10 @@ static void task(void *arg){
     while(!stopping){
         command c;if(xQueueReceive(commands,&c,pdMS_TO_TICKS(20))==pdTRUE)command_apply(c);
         pearl_state s=pearl_audio_state();
+        if(detached||s.paused||s.track!=mp3.source.current)close_mp3(&mp3);
         if(detached){if(!detach_signaled){detach_signaled=true;xSemaphoreGive(reload_done);}continue;}
         if(s.track<0||s.paused)continue;
-        bool eof=decode(library->tracks[s.track].path,s.track);
+        bool eof=decode(library->tracks[s.track].path,s.track,&mp3);
         if(eof && service(s.track)){
             pearl_state now=pearl_audio_state();const media_item *item=pearl_media_item(library,s.track);
             if(item&&media_kind_resumes(item->kind)) {
@@ -359,6 +394,7 @@ static void task(void *arg){
         }
     }
 stopped:
+    close_mp3(&mp3);
     stopping=true;
     if(tx){i2s_channel_disable(tx);i2s_del_channel(tx);tx=NULL;}
     if(cs_addr>=0){cs_write(0x90003,0xef);vTaskDelay(pdMS_TO_TICKS(20));cs_write(0x20000,0xfe);gpio_set_level(41,0);}else if(CONFIG_PEARL_BUTTON_DOWN!=48)gpio_set_level(48,0);

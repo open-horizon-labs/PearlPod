@@ -6,6 +6,56 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static size_t read_file(void*b,size_t n,void*f){return fread(b,1,n,f);}
-static int seek_file(uint64_t n,void*f){return fseek(f,(long)n,SEEK_SET);}
-int main(int argc,char**argv){assert(argc==2);FILE*f=fopen(argv[1],"rb");assert(f);mp3dec_ex_t*d=calloc(1,sizeof(*d));assert(d);mp3dec_io_t io={.read=read_file,.read_data=f,.seek=seek_file,.seek_data=f};assert(!mp3dec_ex_open_cb(d,&io,MP3D_SEEK_TO_SAMPLE));assert(d->samples&&d->info.hz&&d->info.channels);size_t total=d->samples;mp3d_sample_t*all=malloc(total*sizeof(*all));assert(all);size_t n=mp3dec_ex_read(d,all,total);assert(n==total);uint64_t point=(uint64_t)d->info.hz*d->info.channels*1500/1000;assert(point+4096<total);assert(!mp3dec_ex_seek(d,point));mp3d_sample_t actual[4096];assert(mp3dec_ex_read(d,actual,4096)==4096);assert(!memcmp(actual,all+point,sizeof(actual)));assert(!mp3dec_ex_seek(d,0));assert(mp3dec_ex_read(d,actual,4096)==4096&&!memcmp(actual,all,sizeof(actual)));mp3dec_ex_close(d);free(d);free(all);fclose(f);puts("Real MP3 callback decoder: exact 1.5s seek and restart match silent full decode");}
+
+static size_t read_file(void *buffer, size_t size, void *file) {
+    return fread(buffer, 1, size, file);
+}
+
+static int seek_file(uint64_t offset, void *file) {
+    return fseek(file, (long)offset, SEEK_SET);
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    FILE *file = fopen(argv[1], "rb");
+    assert(file);
+    mp3dec_ex_t *decoder = calloc(1, sizeof(*decoder));
+    assert(decoder);
+    mp3dec_io_t io = {.read=read_file, .read_data=file, .seek=seek_file, .seek_data=file};
+
+    assert(!mp3dec_ex_open_cb(decoder, &io, MP3D_SEEK_TO_SAMPLE));
+    assert(decoder->samples && decoder->info.hz && decoder->info.channels);
+    size_t total = decoder->samples;
+    mp3d_sample_t *full = malloc(total * sizeof(*full));
+    assert(full);
+    assert(mp3dec_ex_read(decoder, full, total) == total);
+    mp3dec_ex_close(decoder);
+
+    /* The spoken manifest supplies duration. Start reading directly after opening. */
+    assert(!mp3dec_ex_open_cb(decoder, &io, MP3D_SEEK_TO_SAMPLE | MP3D_DO_NOT_SCAN));
+    assert(!decoder->indexes_built);
+    uint64_t point = (uint64_t)decoder->info.hz * decoder->info.channels * 1500 / 1000;
+    assert(point + 4096 < total);
+    mp3d_sample_t actual[4096];
+    for (size_t offset = 0; offset < total; ) {
+        size_t amount = total - offset < 4096 ? total - offset : 4096;
+        assert(mp3dec_ex_read(decoder, actual, amount) == amount);
+        assert(!memcmp(actual, full + offset, amount * sizeof(*actual)));
+        offset += amount;
+    }
+    assert(!decoder->indexes_built);
+    for (unsigned i = 0; i < 3; ++i) {
+        assert(!mp3dec_ex_seek(decoder, point));
+        assert(decoder->indexes_built);
+        assert(mp3dec_ex_read(decoder, actual, 4096) == 4096);
+        assert(!memcmp(actual, full + point, sizeof(actual)));
+    }
+    assert(!mp3dec_ex_seek(decoder, 0));
+    assert(mp3dec_ex_read(decoder, actual, 4096) == 4096);
+    assert(!memcmp(actual, full, sizeof(actual)));
+    mp3dec_ex_close(decoder);
+    free(decoder);
+    free(full);
+    fclose(file);
+    puts("MP3 lazy start and repeated precise seeks match silent full decode");
+}

@@ -43,7 +43,7 @@ static void publish(pearl_state s){state=s;}
 static void error(const char *text){(void)text;assert(0);}
 static bool service(int current){(void)current;return true;}
 static int32_t output[4096],captured[8192];static size_t count;
-static double phase;static int16_t previous[2];static bool have_previous;
+static uint32_t phase;static int16_t previous[2];static bool have_previous;
 static uint64_t frames_written;static uint32_t timeline_start,timeline_end;
 static unsigned source_speed=100;
 static int i2s_channel_write(int handle,const void *data,size_t bytes,size_t *done,int timeout){
@@ -80,6 +80,18 @@ int main(void){
    if(!volume)for(size_t i=0;i<count;i++)assert(captured[i]==0);
    if(volume==100){assert(captured[0]==32767*65536);assert(captured[1]==INT32_MIN);}
   }
+ }
+ /* A full second split across uneven source blocks must yield exactly 48000 frames. */
+ const unsigned speech_rates[]={8000,24000,44100,48000,96000,192000};
+ const int16_t mono[97]={0};
+ for(unsigned r=0;r<sizeof(speech_rates)/sizeof(*speech_rates);r++){
+  unsigned rate=speech_rates[r];
+  phase=0;have_previous=false;frames_written=0;
+  for(unsigned remaining=rate;remaining;){
+   unsigned block=remaining>97?97:remaining;
+   count=0;assert(emit(mono,block,1,rate,0));remaining-=block;
+  }
+  assert(frames_written==48000&&phase==0);
  }
  count=0;frames_written=0;timeline_start=75000;timeline_end=75100;source_speed=150;
  assert(write_output(4096,0)&&state.milliseconds==75064);

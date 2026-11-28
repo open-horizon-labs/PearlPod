@@ -16,4 +16,4 @@ Shared device-service implementations and their donor notices are maintained in 
 
 `vendor/sonic/` preserves Book Reader Thingee’s pinned Sonic sources by Bill Cox. The original Apache-2.0 license and exact upstream revision are included in that directory. Sonic changes spoken-audio tempo while preserving pitch.
 
-`vendor/minimp3_ex.h` is the matching CC0 minimp3 indexed callback/seek extension, reused byte-for-byte from the Thingee donor alongside the already identical `minimp3.h`. Both preserve upstream license notices. The firmware uses its actual sample-indexed seek for MP3 books and episodes.
+`vendor/minimp3_ex.h` is the matching CC0 minimp3 indexed callback/seek extension, reused from the Thingee donor alongside the identical `minimp3.h`. PearlPod makes the indexed extension’s existing I/O buffer constant overridable so the firmware can bound time spent in a single card refill. Both preserve upstream license notices. The firmware uses its actual sample-indexed seek for MP3 books and episodes.
