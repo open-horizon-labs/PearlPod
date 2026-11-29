@@ -50,11 +50,12 @@ static atomic_bool audio_started,library_ready;
 static SemaphoreHandle_t library_access;
 bool pearl_library_lock(void){return library_access&&xSemaphoreTake(library_access,pdMS_TO_TICKS(5000))==pdTRUE;}
 void pearl_library_unlock(void){xSemaphoreGive(library_access);}
-static atomic_bool screen_locked,screen_manual,wake_requested;
+static atomic_bool screen_locked,screen_manual,wake_requested,wall_suspected;
 static atomic_uint activity_ms,library_albums,library_tracks,usb_host_seen_ms;
 static atomic_bool usb_host_seen;
 void pearl_power_activity(void){atomic_store(&activity_ms,(uint32_t)(esp_timer_get_time()/1000));}
 uint32_t pearl_power_last_activity(void){return atomic_load(&activity_ms);}
+bool pearl_power_wall_suspected(void){return atomic_load(&wall_suspected);}
 bool pearl_power_screen_asleep(void){return atomic_load(&screen_locked);}
 bool pearl_power_deep_supported(void){return esp_sleep_is_valid_wakeup_gpio(CONFIG_PEARL_BUTTON_UP);}
 void pearl_power_usb_activity(void){atomic_store(&usb_host_seen_ms,(uint32_t)(esp_timer_get_time()/1000));atomic_store(&usb_host_seen,true);}
@@ -474,11 +475,20 @@ static void example_lvgl_port_task(void *arg)
 {
     ESP_LOGI(TAG, "Starting LVGL task");
     uint32_t task_delay_ms = EXAMPLE_LVGL_TASK_MAX_DELAY_MS;
+    pearl_plug_state plug = {0};
     while (1) {
         // Lock the mutex due to the LVGL APIs are not thread-safe
         if (example_lvgl_lock(-1)) {
-            device_battery_ui_poll((uint32_t)(esp_timer_get_time()/1000));
-            pearl_ui_battery_update(device_battery_ui_millivolts(),usb_serial_jtag_is_connected());
+            uint32_t now=(uint32_t)(esp_timer_get_time()/1000);
+            bool usb_host=usb_serial_jtag_is_connected();
+            if(device_battery_ui_sample(now,1000)){
+                pearl_state playback=pearl_audio_state();
+                atomic_store(&wall_suspected,pearl_plug_observe(
+                    &plug,device_battery_ui_millivolts(),usb_host,
+                    pearl_power_screen_asleep(),playback.ready&&!playback.paused));
+            }
+            device_battery_ui_poll(now);
+            pearl_ui_battery_update(device_battery_ui_millivolts(),usb_host);
             task_delay_ms = lv_timer_handler();
             // Release the mutex
             example_lvgl_unlock();
@@ -873,11 +883,11 @@ static void buttons_task(void *arg)
         pearl_state playback=pearl_audio_state();bool playing=playback.ready&&!playback.paused;
         if(playing||was_playing){paused_since=now;}
         was_playing=playing;
-        bool usb_power_present=pearl_power_usb_guard(now,usb_serial_jtag_is_connected());
-        pearl_power_input policy={.now=now,.last_activity=pearl_power_last_activity(),.paused_since=paused_since,.screen_timeout=CONFIG_PEARL_SCREEN_TIMEOUT_SEC*1000u,.idle_timeout=CONFIG_PEARL_IDLE_SLEEP_SEC*1000u,.playing=playing,.screen_asleep=screen_locked,.network=pearl_network_enabled(),.busy=pearl_sync_busy()||pearl_trace_sd_busy()||atomic_load(&rescan_running)||!atomic_load(&library_ready),.usb_connected=usb_power_present,.button_released=gpio_get_level(up)&&gpio_get_level(down),.deep_supported=pearl_power_deep_supported()};
+        bool usb_guard=pearl_power_usb_guard(now,usb_serial_jtag_is_connected());
+        pearl_power_input policy={.now=now,.last_activity=pearl_power_last_activity(),.paused_since=paused_since,.screen_timeout=CONFIG_PEARL_SCREEN_TIMEOUT_SEC*1000u,.idle_timeout=CONFIG_PEARL_IDLE_SLEEP_SEC*1000u,.playing=playing,.screen_asleep=screen_locked,.network=pearl_network_enabled(),.busy=pearl_sync_busy()||pearl_trace_sd_busy()||atomic_load(&rescan_running)||!atomic_load(&library_ready),.usb_connected=usb_guard,.wall_suspected=pearl_power_wall_suspected(),.button_released=gpio_get_level(up)&&gpio_get_level(down),.deep_supported=pearl_power_deep_supported()};
         pearl_power_action action=pearl_power_decide(&policy);
         if(action==PEARL_POWER_SCREEN_SLEEP)display_sleep(true,false);
-        if(action==PEARL_POWER_DEEP_SLEEP){ESP_LOGW("pearl","Automatic sleep idle_ms=%lu paused_ms=%lu usb_connected=%d",(unsigned long)(now-policy.last_activity),(unsigned long)(now-policy.paused_since),usb_power_present);enter_standby(false);}
+        if(action==PEARL_POWER_DEEP_SLEEP){ESP_LOGW("pearl","Automatic sleep idle_ms=%lu paused_ms=%lu usb_guard=%d",(unsigned long)(now-policy.last_activity),(unsigned long)(now-policy.paused_since),usb_guard);enter_standby(false);}
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }

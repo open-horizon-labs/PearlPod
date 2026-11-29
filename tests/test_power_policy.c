@@ -1,7 +1,31 @@
 #include "power_policy.h"
 #include <assert.h>
 #include <stdio.h>
+static void test_wall_power(void) {
+  pearl_plug_state plug={0};
+  assert(!pearl_plug_observe(&plug,4080,false,false,false));
+  assert(!pearl_plug_observe(&plug,4152,false,false,false));
+  assert(!pearl_plug_observe(&plug,4150,false,false,false));
+  assert(pearl_plug_observe(&plug,4152,false,false,false));
+  assert(pearl_plug_observe(&plug,4156,false,false,false));
+  assert(!pearl_plug_observe(&plug,4090,false,false,false));
+
+  // A one-sample spike, screen dim, and USB data traffic do not set the proxy.
+  assert(!pearl_plug_observe(&plug,4160,false,false,false));
+  assert(!pearl_plug_observe(&plug,4090,false,false,false));
+  for(int i=0;i<3;i++) assert(!pearl_plug_observe(&plug,4156,false,true,false));
+  assert(!pearl_plug_observe(&plug,4088,false,true,false));
+  for(int i=0;i<3;i++) assert(!pearl_plug_observe(&plug,4156,true,true,false));
+
+  // A missed or invalid reading clears an inferred hold.
+  assert(!pearl_plug_observe(&plug,4086,false,true,false));
+  for(int i=0;i<2;i++) assert(!pearl_plug_observe(&plug,4156,false,true,false));
+  assert(pearl_plug_observe(&plug,4154,false,true,false));
+  assert(!pearl_plug_observe(&plug,0,false,true,false));
+  assert(!pearl_plug_observe(&plug,4154,false,true,false));
+}
 int main(void) {
+  test_wall_power();
   assert(pearl_usb_host_guard(true,false,100,0,300000));
   assert(pearl_usb_host_guard(false,true,300100,100,300000));
   assert(!pearl_usb_host_guard(false,true,300101,100,300000));
@@ -16,6 +40,10 @@ int main(void) {
   p.paused_since=0;
   p.network=true; assert(pearl_power_decide(&p)==PEARL_POWER_ACTIVE); p.network=false;
   p.busy=true; assert(pearl_power_decide(&p)==PEARL_POWER_ACTIVE); p.busy=false;
+  p.wall_suspected=true; assert(pearl_power_decide(&p)==PEARL_POWER_ACTIVE);
+  p.screen_asleep=false; assert(pearl_power_decide(&p)==PEARL_POWER_ACTIVE);
+  p.wall_suspected=false; assert(pearl_power_decide(&p)==PEARL_POWER_DEEP_SLEEP);
+  p.screen_asleep=true;
   p.usb_connected=true; assert(pearl_power_decide(&p)==PEARL_POWER_ACTIVE);
   p.screen_asleep=false; p.idle_timeout=0;
   assert(pearl_power_decide(&p)==PEARL_POWER_ACTIVE);

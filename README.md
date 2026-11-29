@@ -72,7 +72,7 @@ A short press shows the current volume as a vertical meter and highlights **+** 
 
 The player starts paused. It returns to the saved listening position for a book or podcast episode and to the beginning of the selected track for music.
 
-The screen sleeps after 45 seconds without interaction; tap to wake without selecting a song. Paused playback sleeps after five idle minutes. An active USB serial host blocks both automatic sleep paths; WiFi and library work also block player sleep. Deep sleep does not disconnect the battery, and standby draw has not been measured.
+The screen sleeps after 45 seconds without interaction; tap to wake without selecting a song. Paused playback sleeps after five idle minutes. An active USB serial host or a detected wall-power transition blocks both automatic sleep paths. WiFi and library work also block player sleep. Holding the power button still turns the player off. See [wall-power detection](docs/BATTERY-REMINDERS.md) for when the voltage estimate can miss a charger. Deep sleep does not disconnect the battery, and standby draw has not been measured.
 
 ## Artwork, playlists and lyrics
 
