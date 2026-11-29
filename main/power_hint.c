@@ -2,16 +2,17 @@
 #include "lvgl.h"
 static lv_obj_t *panel,*bar,*label;
 static lv_timer_t *expiry;
-static bool power_progress, power_waking;
+static bool power_modal, wake_progress;
 static void expire(lv_timer_t *timer){(void)timer;pearl_power_hint_hide();}
 void pearl_power_hint_hide(void){
-    power_progress=false;
+    power_modal=wake_progress=false;
     if(panel)lv_obj_add_flag(panel,LV_OBJ_FLAG_HIDDEN);
     if(expiry)lv_timer_pause(expiry);
 }
 static void dismiss(lv_event_t *event){(void)event;pearl_power_hint_hide();}
-static void show(bool held,unsigned percent,bool waking,bool release_plus){
-    if(power_progress&&held&&power_waking==waking){
+typedef enum { WAKE_IDLE, WAKE_HELD, POWER_HELP, POWER_HELD } power_hint;
+static void show(power_hint hint,unsigned percent){
+    if(wake_progress&&hint==WAKE_HELD){
         lv_bar_set_value(bar,percent>100?100:percent,LV_ANIM_OFF);
         return;
     }
@@ -37,28 +38,29 @@ static void show(bool held,unsigned percent,bool waking,bool release_plus){
         lv_obj_set_style_bg_color(bar,lv_color_hex(0xffd75e),LV_PART_INDICATOR);
         expiry=lv_timer_create(expire,3000,NULL);
     }
-    bool instruction_only=!held&&!waking;
-    power_progress=held;
-    power_waking=waking;
-    if(held||waking)pearl_power_hint_volume_hide();
-    lv_obj_set_size(panel,288,instruction_only?44:104);
-    lv_obj_align(panel,LV_ALIGN_CENTER,0,instruction_only?145:0);
-    lv_label_set_text_static(label,waking?(held?"Keep holding\nto turn on":"Hold - to turn on"):
-                         held?"Hold both buttons\nto turn off":
-                         release_plus?"Tap + for volume":"Hold both to turn off");
-    lv_obj_align(label,instruction_only?LV_ALIGN_CENTER:LV_ALIGN_TOP_MID,0,instruction_only?0:13);
-    if(instruction_only)lv_obj_add_flag(bar,LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_clear_flag(bar,LV_OBJ_FLAG_HIDDEN);
+    bool help=hint==POWER_HELP;
+    bool waking=hint==WAKE_IDLE||hint==WAKE_HELD;
+    power_modal=!help;
+    wake_progress=hint==WAKE_HELD;
+    if(power_modal)pearl_power_hint_volume_hide();
+    lv_obj_set_size(panel,288,waking?104:help?44:78);
+    lv_obj_align(panel,LV_ALIGN_CENTER,0,help?145:0);
+    const char *copy=hint==WAKE_IDLE?"Hold - to wake":hint==WAKE_HELD?"Keep holding -\nto wake":
+                     help?"Hold + to turn off":"Keep holding +\nto turn off";
+    lv_label_set_text_static(label,copy);
+    lv_obj_align(label,waking?LV_ALIGN_TOP_MID:LV_ALIGN_CENTER,0,waking?13:0);
+    if(waking)lv_obj_clear_flag(bar,LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(bar,LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(panel,LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(panel);
     lv_bar_set_value(bar,percent>100?100:percent,LV_ANIM_OFF);
-    if(held||waking||release_plus)lv_timer_pause(expiry);
+    if(!help)lv_timer_pause(expiry);
     else{lv_timer_reset(expiry);lv_timer_resume(expiry);}
 }
 
-void pearl_power_hint_update(bool held,unsigned percent){show(held,percent,false,false);}
-void pearl_power_hint_plus_limit(void){show(false,0,false,true);}
-void pearl_power_hint_wake(bool held,unsigned percent){show(held,percent,true,false);}
+void pearl_power_hint_shutdown(void){show(POWER_HELD,0);}
+void pearl_power_hint_shutdown_help(void){show(POWER_HELP,0);}
+void pearl_power_hint_wake(bool held,unsigned percent){show(held?WAKE_HELD:WAKE_IDLE,percent);}
 
 static lv_obj_t *volume_panel,*volume_bar,*volume_value,*volume_plus,*volume_minus;
 static lv_timer_t *volume_expiry;
@@ -75,7 +77,7 @@ static lv_obj_t *volume_mark(const char *text,int y){
     return mark;
 }
 void pearl_power_hint_volume(int direction,int level){
-    if(power_progress)return;
+    if(power_modal)return;
     if(!volume_panel){
         volume_panel=lv_obj_create(lv_layer_top());
         lv_obj_set_size(volume_panel,94,226);

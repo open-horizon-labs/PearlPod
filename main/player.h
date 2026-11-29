@@ -20,6 +20,7 @@ int pearl_next(const pearl_library *lib,int current,int direction);
 int pearl_volume(int current,int delta,int ceiling);
 
 typedef struct { int track,volume,speed_percent; bool paused,ready,completed,seeking,spoken; uint32_t seconds,milliseconds,duration_ms,volume_feedback; int volume_direction; char error[120]; } pearl_state;
+void pearl_audio_checkpoint(void);
 void pearl_audio_start(pearl_library *lib);
 void pearl_audio_play(int track);
 void pearl_audio_play_collection(int collection,int position);

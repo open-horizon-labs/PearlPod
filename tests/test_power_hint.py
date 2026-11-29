@@ -25,34 +25,26 @@ int main(void){
  lv_disp_draw_buf_init(&draw,buffer,NULL,460*10);lv_disp_drv_t d;lv_disp_drv_init(&d);
  d.hor_res=460;d.ver_res=460;d.draw_buf=&draw;d.flush_cb=flush;lv_disp_drv_register(&d);
  lv_obj_set_style_bg_color(lv_scr_act(),lv_color_hex(0x1d2c40),0);
- pearl_power_hint_wake(false,0);assert(strstr(lv_label_get_text(label),"Hold - to turn on"));
+ pearl_power_hint_wake(false,0);assert(strstr(lv_label_get_text(label),"Hold - to wake"));
  pearl_power_hint_wake(true,40);assert(lv_bar_get_value(bar)==40);
- assert(strstr(lv_label_get_text(label),"to turn on"));
+ assert(strstr(lv_label_get_text(label),"to wake"));
  step(3100);assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
  lv_refr_now(NULL);FILE *wake_file=fopen("wake.rgba","wb");assert(wake_file);
  assert(fwrite(pixels,1,sizeof(pixels),wake_file)==sizeof(pixels));fclose(wake_file);
- pearl_power_hint_plus_limit();step(3100);
- assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
- assert(!strcmp(lv_label_get_text(label),"Tap + for volume"));
- pearl_power_hint_hide();pearl_power_hint_update(false,0);
- assert(strstr(lv_label_get_text(label),"turn off"));
+ pearl_power_hint_shutdown();step(3100);
  assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(bar,LV_OBJ_FLAG_HIDDEN));
- step(3100);assert(lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
- pearl_power_hint_update(true,50);step(8100);
- assert(strstr(lv_label_get_text(label),"Hold both buttons"));
- assert(!lv_obj_has_flag(bar,LV_OBJ_FLAG_HIDDEN));
- pearl_power_hint_volume(1,60); // A queued volume event must not cover the chord.
- assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN)&&lv_bar_get_value(bar)==50);
+ assert(strstr(lv_label_get_text(label),"Keep holding +"));
  lv_obj_update_layout(panel);int x=lv_obj_get_x(panel)-230,y=lv_obj_get_y(panel)+lv_obj_get_height(panel)-230;
- assert(x*x+y*y<230*230); // card corners stay inside the round screen
+ assert(x*x+y*y<230*230);
  lv_refr_now(NULL);FILE *f=fopen("hold.rgba","wb");assert(f);
  assert(fwrite(pixels,1,sizeof(pixels),f)==sizeof(pixels));fclose(f);
- pearl_power_hint_update(true,999);assert(lv_bar_get_value(bar)==100);
- pearl_power_hint_update(false,0);assert(lv_bar_get_value(bar)==0);
+ pearl_power_hint_volume(1,60); // A queued volume event must not cover the power prompt.
+ assert(!volume_panel||lv_obj_has_flag(volume_panel,LV_OBJ_FLAG_HIDDEN));
+ pearl_power_hint_hide();assert(lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
+ pearl_power_hint_shutdown_help();
+ assert(!strcmp(lv_label_get_text(label),"Hold + to turn off"));
  step(3100);assert(lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
- pearl_power_hint_update(false,0);lv_event_send(panel,LV_EVENT_CLICKED,NULL);
- assert(lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
- pearl_power_hint_update(true,30);pearl_power_hint_hide();
+ pearl_power_hint_shutdown_help();lv_event_send(panel,LV_EVENT_CLICKED,NULL);
  assert(lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
  pearl_power_hint_volume(-1,42);
  assert(!lv_obj_has_flag(volume_panel,LV_OBJ_FLAG_HIDDEN)&&lv_bar_get_value(volume_bar)==42);
@@ -62,7 +54,7 @@ int main(void){
  assert(lv_color_to32(lv_obj_get_style_text_color(volume_minus,0))==lv_color_to32(lv_color_hex(0xffd75e)));
  lv_refr_now(NULL);FILE *vf=fopen("volume.rgba","wb");assert(vf);
  assert(fwrite(pixels,1,sizeof(pixels),vf)==sizeof(pixels));fclose(vf);
- pearl_power_hint_update(false,0);
+ pearl_power_hint_shutdown_help();
  assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(bar,LV_OBJ_FLAG_HIDDEN));
  lv_obj_update_layout(panel);
  assert(lv_obj_get_y(volume_panel)+lv_obj_get_height(volume_panel)<lv_obj_get_y(panel));

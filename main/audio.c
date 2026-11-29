@@ -39,7 +39,7 @@ static SemaphoreHandle_t state_lock;
 static pearl_state state={.track=-1,.volume=20,.speed_percent=100,.paused=true};
 static i2s_chan_handle_t tx;
 static i2c_master_dev_handle_t cs_device;
-static atomic_bool stopping,detached,worker_running,preferences_running;
+static atomic_bool stopping,detached,worker_running,preferences_running,checkpoint_requested;
 static bool detach_signaled;
 static SemaphoreHandle_t reload_done;
 static pearl_library *pending_library;
@@ -56,6 +56,7 @@ void pearl_audio_play(int i){send(PLAY,i);}
 void pearl_audio_seek(int seconds){send(SEEK,seconds);}
 void pearl_audio_seek_to(uint32_t milliseconds){send(SEEK_TO,(int)milliseconds);}
 void pearl_audio_chapter(unsigned chapter){send(CHAPTER,(int)chapter);}
+void pearl_audio_checkpoint(void){atomic_store(&checkpoint_requested,true);}
 void pearl_audio_button_volume(int delta){send(BUTTON_VOLUME,delta);}
 void pearl_audio_speed(int percent){send(SPEED,percent);}
 void pearl_audio_play_collection(int collection,int position){if(!commands||collection<0||position<0)return;command c={.kind=COLLECTION,.value=collection,.position=position};if(xQueueSend(commands,&c,0)!=pdTRUE)ESP_LOGW("player","command queue full");} void pearl_audio_toggle(void){send(TOGGLE,0);}
@@ -194,9 +195,10 @@ static void preference_task(void *arg){
     pearl_state last={.track=-99,.volume=-99};unsigned ticks=0;
     while(!stopping){
         vTaskDelay(pdMS_TO_TICKS(100));
-        if(++ticks<30)continue;
+        bool checkpoint=atomic_exchange(&checkpoint_requested,false);
+        if(++ticks<30&&!checkpoint)continue;
         ticks=0;pearl_state s=pearl_audio_state();
-        if(s.track!=last.track||s.volume!=last.volume||s.speed_percent!=last.speed_percent||s.paused!=last.paused||s.completed!=last.completed||(s.spoken&&s.milliseconds/5000!=last.milliseconds/5000)){save();last=s;}
+        if(checkpoint||s.track!=last.track||s.volume!=last.volume||s.speed_percent!=last.speed_percent||s.paused!=last.paused||s.completed!=last.completed||(s.spoken&&s.milliseconds/5000!=last.milliseconds/5000)){save();last=s;}
     }
     preferences_running=false;vTaskDelete(NULL);
 }
