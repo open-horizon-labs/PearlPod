@@ -417,7 +417,7 @@ static void lifecycle_screen(bool closing){
     lv_obj_t *message=label(body,scene->phrase,0,258,424,&lv_font_montserrat_20);
     lv_obj_set_style_text_align(message,LV_TEXT_ALIGN_CENTER,0);
     lv_obj_set_pos(status,18,410);lv_obj_set_size(status,424,24);lv_obj_set_style_text_align(status,LV_TEXT_ALIGN_CENTER,0);lv_obj_set_style_text_color(status,lv_color_hex(teal),0);
-    lv_label_set_text(status,closing?"Closing music...":"Finding your music...");
+    lv_label_set_text(status,closing?"Turning off...":"Opening library...");
 }
 void pearl_ui_shutdown_begin(void){
     if(shutting_down)return;

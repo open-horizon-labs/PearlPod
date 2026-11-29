@@ -179,6 +179,18 @@ int main(int argc,char **argv){assert(argc==2);lv_init();static lv_color_t draw[
      host_sync_view=(pearl_sync_view){.title="After-school adventures",.detail="First light",.context="Sample Artist / Songs for the journey",.count="Overall: 12 of 48 songs",.timing="Whole sync: about 3 min left",.percent=36,.determinate=true,.busy=true,.playlists_ready=1};
      page=-7;render();snprintf(path,sizeof(path),"%s/custom-%u-sync.ppm",argv[1],seq);capture(path);
      remove("/tmp/pearl-ui-preview.lrc");
+     tracks[0].media=&book;tracks[1].media=&episode;
+     library.collection_count=5;pearl_ui_ready(&library,"");
+     view=PEARL_AUDIOBOOKS;rebuild_browse();page=-1;render();
+     snprintf(path,sizeof(path),"%s/custom-%u-audiobooks.ppm",argv[1],seq);capture(path);
+     view=PEARL_PODCASTS;rebuild_browse();page=-1;render();
+     snprintf(path,sizeof(path),"%s/custom-%u-podcasts.ppm",argv[1],seq);capture(path);
+     state.track=0;state.spoken=true;state.paused=true;state.speed_percent=150;
+     state.duration_ms=book.duration_ms;state.milliseconds=75000;state.seconds=75;page=-3;render();
+     snprintf(path,sizeof(path),"%s/custom-%u-audiobook-playing.ppm",argv[1],seq);capture(path);
+     tap(352,120);assert(page==-10);
+     snprintf(path,sizeof(path),"%s/custom-%u-speed.ppm",argv[1],seq);capture(path);
+     state.spoken=false;tracks[0].media=NULL;tracks[1].media=NULL;library.collection_count=3;
    }
  }
  reset_body();pearl_theme_clear();

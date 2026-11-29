@@ -1,8 +1,8 @@
 # PearlPod
 
-**PearlPod is a customizable pocket music and spoken-audio player.** Install it on a CS43131 FakePod Nano, put your music on microSD, and listen through the 3.5 mm headphone jack. Browse albums and playlists on the touchscreen, read along in lyric mode, and give the player your name, colors, pictures and greetings.
+**PearlPod plays music, podcasts and audiobooks offline from microSD.** It runs on the CS43131 FakePod Nano and plays through the 3.5 mm headphone jack. Books and podcasts remember where you stopped and support pitch-preserving playback from **0.75× to 2×**. The touchscreen also supports music playlists, lyrics and personal themes.
 
-It is part of [HiPhi.audio](https://hiphi.audio/pearlpod.html). Music plays directly from the card; WiFi is optional for syncing prepared music, podcasts and audiobooks from your home library.
+PearlPod is part of [HiPhi.audio](https://hiphi.audio/pearlpod.html). Use Wi-Fi to sync selected media from your home library, then listen offline.
 
 [See the player and its features](https://hiphi.audio/pearlpod.html) · [Install over USB](https://hiphi.audio/flash/pearlpod/) · [Download firmware](https://github.com/open-horizon-labs/pearlpod-releases/releases) · [Buy the hardware](https://www.tindie.com/products/johnson/fakepod-nano-cnc-aluminum-amoled-audio-player/)
 
@@ -10,20 +10,20 @@ It is part of [HiPhi.audio](https://hiphi.audio/pearlpod.html). Music plays dire
 
 ## See what it does
 
-These are production firmware UI renders using Pearl’s personal anime-inspired packs. The library, lyrics, sync counts and ETA are illustrative; these are screens, not device photographs. Album covers take priority when present; the pictured playback screen uses the theme’s illustration because the sample song has no cover.
+Jude’s Skyfarm theme supplies the artwork, colors and greetings in these firmware renders. The book and podcast titles are sample content.
 
-| Personal welcome | Now Playing | Lyric mode |
+| Welcome | Audiobooks | Now Playing |
 | --- | --- | --- |
-| <img src="docs/ui/personal-example/personal-welcome.png" width="230" alt="Hey, Pearl! welcome with Hero Academy artwork"> | <img src="docs/ui/personal-example/personal-playing.png" width="230" alt="Themed music playback with Lyrics button"> | <img src="docs/ui/personal-example/personal-lyrics.png" width="230" alt="Lyrics with the current line highlighted and Follow control"> |
+| <img src="docs/ui/jude-example/welcome.png" width="230" alt="Skyfarm welcome with Welcome, Jude! and Ponder and deliberate"> | <img src="docs/ui/jude-example/audiobooks.png" width="230" alt="Audiobooks list showing A journey home"> | <img src="docs/ui/jude-example/audiobook-playing.png" width="230" alt="Paused audiobook with its listening position, chapter controls and 1.50x speed"> |
 
-| Album browser | Playlist sync | Personal farewell |
+| Podcasts | Playback speed | Farewell |
 | --- | --- | --- |
-| <img src="docs/ui/personal-example/personal-browse.png" width="230" alt="Albums with Pearl’s theme colors"> | <img src="docs/ui/personal-example/personal-sync.png" width="230" alt="Current playlist and song, progress and sync ETA"> | <img src="docs/ui/personal-example/personal-farewell.png" width="230" alt="Rest well, Pearl! Music Classroom farewell"> |
+| <img src="docs/ui/jude-example/podcasts.png" width="230" alt="Podcasts list showing Stories on the road"> | <img src="docs/ui/jude-example/speed.png" width="230" alt="Playback speed controls with 1.50x selected"> | <img src="docs/ui/jude-example/farewell.png" width="230" alt="Skyfarm farewell with See you, Jude! and Disciplined and calm"> |
 
 ## Player features
 
 - **Music on microSD:** MP3, FLAC and WAV in ordinary folders. Browse by album, artist, folder or playlist; album and artist tags organize the library, and disc/track tags set album order.
-- **Podcasts and audiobooks:** separate library views, chapter selection, ±30-second seeking and durable per-item listening positions. The household service prepares compatible MP3; startup and sync stay paused. [Controls and sync details](docs/MEDIA-LIBRARY.md).
+- **Podcasts and audiobooks:** browse podcasts by show, pick chapters, jump ±30 seconds and resume each book or episode independently. Change spoken playback speed without changing pitch. The household service prepares compatible MP3 files. [Controls and sync details](docs/MEDIA-LIBRARY.md).
 - **Album artwork:** embedded MP3/FLAC covers or neighboring cover files appear in Browse and Now Playing. A theme illustration fills in during playback when art is missing.
 - **Touch and buttons:** swipe to browse, tap to play, use large playback controls, and adjust volume with the two physical buttons. Volume and the selected track survive restart.
 - **Playlists:** M3U, M3U8 and XSPF with local paths, preserving the chosen order and repeated songs.
@@ -37,21 +37,23 @@ These are production firmware UI renders using Pearl’s personal anime-inspired
 ## Start listening
 
 1. Install with desktop Chrome or Edge and a USB data cable using the flash page above.
-2. Put MP3, FLAC or WAV files under `music/` on microSD. Ordinary folders such as `music/Artist/Album/01 - Title.mp3` work.
-3. Insert the card, open Browse, choose an album and tap a song. After changing files manually, choose **Rescan card** from the library menu.
+2. For music, copy MP3, FLAC or WAV files to `music/` on microSD. Ordinary folders such as `music/Artist/Album/01 - Title.mp3` work. For books and podcasts, configure [your Audiobookshelf account and the household media service](docs/MEDIA-LIBRARY.md#sync-contract), then use **Library → Sync now**. The service prepares MP3 for the player.
+3. PearlPod opens directly to **Music**, **Audiobooks** or **Podcasts** when only that type is on the card. With multiple types, **Library** shows the available categories. Tap the list icon at the upper left of a category to get to Library. After copying files manually, choose **Rescan card**.
 
 Boot loads a saved library index. A missing or invalid index triggers a scan; a changed sync rebuilds it. See [index behavior](docs/LIBRARY-INDEX.md).
 
 ## Controls
 
-Browse by Albums, Artists, Folders or Playlists. Swipe vertically to scroll, left for the next page, or right from tracks and Now Playing to return to albums. Page buttons are also available. Previous and next follow the selected collection’s order.
+In Music, browse by album, artist, folder or playlist. Swipe vertically to scroll, or use the page buttons for longer lists. Music’s previous and next buttons follow the selected collection’s order.
+
+On a book or episode’s **Now Playing** screen, tap the value under **Speed**. Use **Slower** and **Faster** to adjust from **0.75× to 2×**, or tap **Normal speed** to return to **1×**. The player remembers your spoken speed across restarts. Bookmarks, chapters and jump controls follow the original recording’s timeline. Music plays at **1×**.
 
 | Button | Short press | Hold about two seconds |
 | --- | --- | --- |
 | Power / BOOT (GPIO0) | Volume down | Stop playback and sleep; release, then hold again to wake |
-| Screen lock (GPIO48) | Volume up | Turn the display off or on while music continues |
+| Screen lock (GPIO48) | Volume up | Turn the display off or on while playback continues |
 
-Volume and the selected track survive restart. Playback resumes paused at the beginning of that track.
+The player starts paused. It returns to the saved listening position for a book or podcast episode and to the beginning of the selected track for music.
 
 The screen sleeps after 45 seconds without interaction; tap to wake without selecting a song. Paused playback sleeps after five idle minutes. An active USB serial host blocks both automatic sleep paths; WiFi and library work also block player sleep. Deep sleep does not disconnect the battery, and standby draw has not been measured.
 
@@ -65,19 +67,19 @@ Album and artist tags organize the library; disc and track tags set album order,
 
 Audio is decoded to **16-bit stereo at 48 kHz**, including FLAC and WAV; higher-resolution sources are resampled. Optional [card preparation](tools/prepare_card.py) makes smaller covers and title sidecars without changing audio files.
 
-## WiFi and Plex sync
+## Wi-Fi and library sync
 
-WiFi stays off at startup. Open Browse → the library menu → WiFi → **Set up WiFi**, then join the open setup network shown on the player. The captive page should open automatically; otherwise visit `http://192.168.4.1`. Select your home network, enter its password and save. PearlPod remembers up to four 2.4 GHz networks.
+Wi-Fi stays off at startup. Open **Library → WiFi → Set up WiFi**, then join the open setup network shown on the player. The captive page should open automatically; otherwise visit `http://192.168.4.1`. Select your home network, enter its password and save. PearlPod remembers up to four 2.4 GHz networks.
 
 You can also import credentials from a root-level `wifi.toml` using [the example](examples/wifi.toml.example). A successful import replaces the saved network list and removes the file; a failed import preserves both. See [file format and limits](docs/CARD-WIFI.md).
 
-**Sync now** asks a separately configured home runner to export the selected Plex profile’s `PP:` playlists. The prefix is stripped on the card. The runner converts existing library files with FFmpeg, embeds artwork, carries over supplied lyrics and transfers files through lftp. Songs shared by playlists are stored once. The player shows the playlist, current song, progress and estimated time remaining. Completed playlists are checkpointed individually and reused after an interruption. See [host service](https://github.com/open-horizon-labs/media-prep-service).
+Pause playback, then open **Library → Sync now → Start sync**. Each player can sync audiobooks and episodes selected for its own Audiobookshelf listener. The household service also supports music sync from Plex `PP:` playlists. [Listener setup and sync behavior](docs/MEDIA-LIBRARY.md#sync-contract) · [Household media service](https://github.com/open-horizon-labs/media-prep-service).
 
 Setup, diagnostics and sync have no PearlPod login. Use them on your trusted home network. **Connect for diagnostics** exposes a read-only `/status` endpoint at the player’s LAN address. Setup expires after five inactive minutes and diagnostics after fifteen minutes; the radio turns off when the session ends. See [WiFi verification](docs/WIFI-EXECUTION.md) and [sync evidence](docs/SYNC-IMPLEMENTATION.md).
 
 ## Make it yours
 
-Pearl’s personal packs use My Hero Academia and Assassination Classroom inspired illustrations, with several welcome and farewell scenes. Her name is inserted into the greeting separately from the artwork. The screenshots above show that example; the firmware can load different names and packs from any music card.
+Theme packs set the player’s colors, artwork, and welcome and farewell phrases. Set the listener’s name separately on the card.
 
 Start with [Midnight, Sakura or Sunburst](https://github.com/open-horizon-labs/pearlpod-releases/tree/main/theme-packs) for colors and greetings, or create a pack with your own pictures and phrases. Copy the pack’s `Themes/` directory and `Person.toml` into `music/`. For example:
 
@@ -118,7 +120,7 @@ tools/flash.sh /dev/cu.usbmodemDEVICE
 
 Binaries belong in [GitHub releases](https://github.com/open-horizon-labs/pearlpod-releases/releases). `tools/fetch-firmware.sh` downloads them with GitHub CLI. The merged image flashes at offset zero; packaged checksums identify each artifact. Button GPIOs are configurable through menuconfig. Volume runs from mute at 0 to full digital level at 100; see [DAC output modes](docs/VOLUME.md).
 
-See [hardware evidence](docs/HARDWARE.md), [verification](docs/VERIFICATION.md) and [design](DESIGN.md). `tools/render_ui.sh /tmp/pearl-ui-check` renders the production LVGL interface with fixture music after IDF has fetched managed components. To capture your own card pack, set `PEARL_PREVIEW_PACK=/path/to/pack` and `PEARL_PUBLIC_FIXTURES=1` when running it; the pack directory must contain `Person.toml` and `Themes/`. The optional captures include welcome, farewell, browsing, playback, lyrics and sync for four scene selections.
+See [hardware evidence](docs/HARDWARE.md), [verification](docs/VERIFICATION.md) and [design](DESIGN.md). `tools/render_ui.sh /tmp/pearl-ui-check` renders the production LVGL interface with fixture music after IDF has fetched managed components. To capture your own card pack, set `PEARL_PREVIEW_PACK=/path/to/pack` and `PEARL_PUBLIC_FIXTURES=1` when running it; the pack directory must contain `Person.toml` and `Themes/`. The optional captures include welcome, farewell, music browsing and playback, lyrics, sync, audiobook and podcast browsing, and spoken playback and speed controls.
 
 ## License
 
