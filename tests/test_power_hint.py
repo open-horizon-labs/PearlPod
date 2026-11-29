@@ -33,7 +33,7 @@ int main(void){
  assert(fwrite(pixels,1,sizeof(pixels),wake_file)==sizeof(pixels));fclose(wake_file);
  pearl_power_hint_plus_limit();step(3100);
  assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
- assert(!strcmp(lv_label_get_text(label),"Release + to stay on"));
+ assert(!strcmp(lv_label_get_text(label),"Tap + for volume"));
  pearl_power_hint_hide();pearl_power_hint_update(false,0);
  assert(strstr(lv_label_get_text(label),"turn off"));
  assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(bar,LV_OBJ_FLAG_HIDDEN));

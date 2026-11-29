@@ -45,7 +45,7 @@ static void show(bool held,unsigned percent,bool waking,bool release_plus){
     lv_obj_align(panel,LV_ALIGN_CENTER,0,instruction_only?145:0);
     lv_label_set_text_static(label,waking?(held?"Keep holding\nto turn on":"Hold - to turn on"):
                          held?"Hold both buttons\nto turn off":
-                         release_plus?"Release + to stay on":"Hold both to turn off");
+                         release_plus?"Tap + for volume":"Hold both to turn off");
     lv_obj_align(label,instruction_only?LV_ALIGN_CENTER:LV_ALIGN_TOP_MID,0,instruction_only?0:13);
     if(instruction_only)lv_obj_add_flag(bar,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_clear_flag(bar,LV_OBJ_FLAG_HIDDEN);
