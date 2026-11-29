@@ -505,7 +505,7 @@ void pearl_ui_scanning(void){lv_obj_add_flag(battery,LV_OBJ_FLAG_HIDDEN);if(shut
 
 void pearl_ui_removing(void){pearl_ui_scanning();if(!shutting_down){lv_label_set_text(heading,"Removing download...");lv_label_set_text(hint,"");}}
 
-void pearl_ui_power(bool asleep){power_asleep=asleep;if(asleep){pearl_power_hint_volume_hide();battery_peeking=false;show_battery();if(!shutting_down)save_place();reset_body();pearl_lyrics_free(&lyrics);lyric_track=-1;}else if(lib){render();peek_battery();}}
+void pearl_ui_power(bool asleep){power_asleep=asleep;if(asleep){pearl_power_hint_hide();pearl_power_hint_volume_hide();battery_peeking=false;show_battery();if(!shutting_down)save_place();reset_body();pearl_lyrics_free(&lyrics);lyric_track=-1;}else if(lib){render();peek_battery();}}
 
 void pearl_ui_theme_ready(void){
  const pearl_theme *t=pearl_theme_current();bg=t->background;surface=t->surface;cream=t->text;yellow=t->accent;teal=t->secondary;

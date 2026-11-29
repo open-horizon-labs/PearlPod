@@ -30,6 +30,8 @@ python3 tests/test_recovery.py
 
 cc -Wall -Wextra -Werror -fsanitize=address,undefined -I main tests/test_power_policy.c main/power_policy.c "$shared/device_power/device_power.c" "$shared/wifi_station/wifi_station.c" -o /tmp/pearl-power-policy
 /tmp/pearl-power-policy
+cc -Wall -Wextra -Werror -fsanitize=address,undefined -I main tests/test_buttons.c main/buttons.c "$shared/device_input/device_input.c" -o /tmp/pearl-buttons
+/tmp/pearl-buttons
 python3 tests/test_shutdown.py
 
 cc -std=c17 -D_XOPEN_SOURCE=700 -D_DARWIN_C_SOURCE -DPEARL_THEME_TEST -Wall -Wextra -Werror -fsanitize=address,undefined -I main -I vendor tests/test_theme.c main/theme.c "$shared/tomlc17/tomlc17.c" -lm -o /tmp/pearl-theme-tests

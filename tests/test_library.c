@@ -22,13 +22,6 @@ int main(void){
  int first=l.albums[a].first;assert(!strcmp(l.tracks[first].title,"2 Opening"));
  assert(pearl_next(&l,first,-1)==first+1);assert(pearl_next(&l,first+1,1)==first);
  assert(pearl_volume(64,2,65)==65&&pearl_volume(1,-2,65)==0&&pearl_volume(0,2,65)==2);
- pearl_button b={0};assert(pearl_button_update(&b,true,100)==BUTTON_NONE);
- assert(pearl_button_update(&b,false,110)==BUTTON_NONE);assert(pearl_button_update(&b,false,150)==BUTTON_NONE); // contact bounce
- assert(pearl_button_update(&b,true,200)==BUTTON_NONE);assert(pearl_button_update(&b,true,240)==BUTTON_NONE);
- assert(pearl_button_update(&b,false,500)==BUTTON_NONE);assert(pearl_button_update(&b,false,540)==BUTTON_SHORT);
- assert(pearl_button_update(&b,true,600)==BUTTON_NONE);assert(pearl_button_update(&b,true,640)==BUTTON_NONE);
- assert(pearl_button_update(&b,true,2440)==BUTTON_LONG);assert(pearl_button_update(&b,true,3000)==BUTTON_NONE);
- assert(pearl_button_update(&b,false,3010)==BUTTON_NONE);assert(pearl_button_update(&b,false,3050)==BUTTON_NONE); // long hold never adjusts volume on release
  pearl_library_free(&l);assert(pearl_library_scan(&l,"/does-not-exist")==-2);
  printf("Nested albums, natural order, navigation, malformed artwork, volume and button semantics pass.\n");
 }

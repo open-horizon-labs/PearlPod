@@ -63,16 +63,18 @@ In Music, browse by album, artist, folder or playlist. Swipe vertically to scrol
 
 On a book or episode’s **Now Playing** screen, tap the value under **Speed**. Use **Slower** and **Faster** to adjust from **0.75× to 2×**, or tap **Normal speed** to return to **1×**. The player remembers your spoken speed across restarts. Bookmarks, chapters and jump controls follow the original recording’s timeline. Music plays at **1×**.
 
-| Button | Short press | Hold about two seconds |
-| --- | --- | --- |
-| Power / BOOT (GPIO0) | Volume down | Stop playback and sleep; release, then hold again to wake |
-| Screen lock (GPIO48) | Volume up | Turn the display off or on while playback continues |
+| Gesture | Action |
+| --- | --- |
+| Tap **−** or **+** | Change volume one step |
+| Hold **−** or **+** while on | Change volume in repeated steps |
+| Hold **−** and **+** together for two seconds | Turn off |
+| Hold **−** when off | Turn on |
 
-A short press shows the current volume as a vertical meter and highlights **+** or **−**. When the player is off, tap **−** to see the wake prompt, then hold **−** until the progress bar fills. The prompt disappears after a few seconds without input.
+The vertical volume meter highlights the button you pressed. After a single-button hold, a short prompt explains how to turn off. Holding both buttons shows a progress bar. Release either button early to cancel. When the player is off, tap **−** to see the wake prompt, then hold **−** until the bar fills.
 
 The player starts paused. It returns to the saved listening position for a book or podcast episode and to the beginning of the selected track for music.
 
-The screen sleeps after 45 seconds without interaction; tap to wake without selecting a song. Paused playback sleeps after five idle minutes. An active USB serial host or a detected wall-power transition blocks both automatic sleep paths. WiFi and library work also block player sleep. Holding the power button still turns the player off. See [wall-power detection](docs/BATTERY-REMINDERS.md) for when the voltage estimate can miss a charger. Deep sleep does not disconnect the battery, and standby draw has not been measured.
+The screen sleeps after 45 seconds without interaction; tap to wake without selecting a song. Paused playback sleeps after five idle minutes. An active USB serial host or a detected wall-power transition blocks both automatic sleep paths. WiFi and library work also block player sleep. Holding both buttons still turns the player off. See [wall-power detection](docs/BATTERY-REMINDERS.md) for when the voltage estimate can miss a charger. Deep sleep does not disconnect the battery, and standby draw has not been measured.
 
 ## Artwork, playlists and lyrics
 

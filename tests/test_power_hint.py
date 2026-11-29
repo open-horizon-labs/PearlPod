@@ -1,4 +1,4 @@
-"""Render and exercise the production minus-button instruction and progress UI."""
+"""Render and exercise the production button instructions and progress UI."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -24,6 +24,7 @@ int main(void){
  lv_init();static lv_color_t buffer[460*10];lv_disp_draw_buf_t draw;
  lv_disp_draw_buf_init(&draw,buffer,NULL,460*10);lv_disp_drv_t d;lv_disp_drv_init(&d);
  d.hor_res=460;d.ver_res=460;d.draw_buf=&draw;d.flush_cb=flush;lv_disp_drv_register(&d);
+ lv_obj_set_style_bg_color(lv_scr_act(),lv_color_hex(0x1d2c40),0);
  pearl_power_hint_wake(false,0);assert(strstr(lv_label_get_text(label),"Hold - to turn on"));
  pearl_power_hint_wake(true,40);assert(lv_bar_get_value(bar)==40);
  assert(strstr(lv_label_get_text(label),"to turn on"));
@@ -32,9 +33,12 @@ int main(void){
  assert(fwrite(pixels,1,sizeof(pixels),wake_file)==sizeof(pixels));fclose(wake_file);
  pearl_power_hint_hide();pearl_power_hint_update(false,0);
  assert(strstr(lv_label_get_text(label),"turn off"));
- assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN)&&lv_bar_get_value(bar)==0);
+ assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(bar,LV_OBJ_FLAG_HIDDEN));
  step(3100);assert(lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
  pearl_power_hint_update(true,50);step(8100);
+ assert(strstr(lv_label_get_text(label),"Hold both buttons"));
+ assert(!lv_obj_has_flag(bar,LV_OBJ_FLAG_HIDDEN));
+ pearl_power_hint_volume(1,60); // A queued volume event must not cover the chord.
  assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN)&&lv_bar_get_value(bar)==50);
  lv_obj_update_layout(panel);int x=lv_obj_get_x(panel)-230,y=lv_obj_get_y(panel)+lv_obj_get_height(panel)-230;
  assert(x*x+y*y<230*230); // card corners stay inside the round screen
@@ -55,11 +59,19 @@ int main(void){
  assert(lv_color_to32(lv_obj_get_style_text_color(volume_minus,0))==lv_color_to32(lv_color_hex(0xffd75e)));
  lv_refr_now(NULL);FILE *vf=fopen("volume.rgba","wb");assert(vf);
  assert(fwrite(pixels,1,sizeof(pixels),vf)==sizeof(pixels));fclose(vf);
+ pearl_power_hint_update(false,0);
+ assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(bar,LV_OBJ_FLAG_HIDDEN));
+ lv_obj_update_layout(panel);
+ assert(lv_obj_get_y(volume_panel)+lv_obj_get_height(volume_panel)<lv_obj_get_y(panel));
+ lv_refr_now(NULL);FILE *help_file=fopen("help.rgba","wb");assert(help_file);
+ assert(fwrite(pixels,1,sizeof(pixels),help_file)==sizeof(pixels));fclose(help_file);
  step(1000);pearl_power_hint_volume(1,101);step(1000);
+ assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
  assert(!lv_obj_has_flag(volume_panel,LV_OBJ_FLAG_HIDDEN)&&lv_bar_get_value(volume_bar)==100);
  assert(lv_color_to32(lv_obj_get_style_text_color(volume_plus,0))==lv_color_to32(lv_color_hex(0xffd75e)));
  step(850);assert(lv_obj_has_flag(volume_panel,LV_OBJ_FLAG_HIDDEN));
- puts("Minus hint: expiry, held progress, release reset, bounds, clamp and dismissal pass");
+ step(200);assert(lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
+ puts("Button hints: expiry, held progress, release reset, bounds, clamp and dismissal pass");
 }
 '''
 with tempfile.TemporaryDirectory() as tmp:
@@ -71,3 +83,4 @@ with tempfile.TemporaryDirectory() as tmp:
  subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pixel_format','rgba','-video_size','460x460','-i',str(tmp/'hold.rgba'),'-frames:v','1',str(root/'dist/power-hold.png')],check=True)
 
  subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pixel_format','rgba','-video_size','460x460','-i',str(tmp/'volume.rgba'),'-frames:v','1',str(root/'dist/power-volume.png')],check=True)
+ subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pixel_format','rgba','-video_size','460x460','-i',str(tmp/'help.rgba'),'-frames:v','1',str(root/'dist/power-help.png')],check=True)

@@ -19,12 +19,6 @@ bool pearl_track_playable(const pearl_library *lib,int track);
 int pearl_next(const pearl_library *lib,int current,int direction);
 int pearl_volume(int current,int delta,int ceiling);
 
-#include "device_input.h"
-enum { PEARL_BUTTON_HOLD_MS = 1800 };
-typedef device_gesture pearl_button;
-typedef enum { BUTTON_NONE,BUTTON_SHORT,BUTTON_LONG } pearl_button_event;
-pearl_button_event pearl_button_update(pearl_button *b,bool pressed,uint32_t now);
-
 typedef struct { int track,volume,speed_percent; bool paused,ready,completed,seeking,spoken; uint32_t seconds,milliseconds,duration_ms,volume_feedback; int volume_direction; char error[120]; } pearl_state;
 void pearl_audio_start(pearl_library *lib);
 void pearl_audio_play(int track);

@@ -19,6 +19,7 @@ stubs = r'''
 #define ESP_LOGW(...) ((void)0)
 #define pdMS_TO_TICKS(n) (n)
 #define CONFIG_PEARL_BUTTON_UP 0
+#define CONFIG_PEARL_BUTTON_DOWN 48
 #define ESP_OK 0
 #define GPIO_NUM_41 41
 #define GPIO_INTR_LOW_LEVEL 0

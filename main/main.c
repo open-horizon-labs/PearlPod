@@ -1,4 +1,5 @@
 #include "power_hint.h"
+#include "buttons.h"
 #include "device_battery_ui.h"
 #include <errno.h>
 #include "replace.h"
@@ -854,32 +855,41 @@ static void buttons_task(void *arg)
 {
     const int up=CONFIG_PEARL_BUTTON_UP,down=CONFIG_PEARL_BUTTON_DOWN;
     gpio_config_t cfg={.pin_bit_mask=(1ULL<<up)|(1ULL<<down),.mode=GPIO_MODE_INPUT,.pull_up_en=GPIO_PULLUP_ENABLE};gpio_config(&cfg);
-    pearl_button ub={0},db={0};
+    pearl_buttons buttons={.minus={.armed=true},.plus={.armed=true}};
     uint32_t paused_since=esp_timer_get_time()/1000;bool was_playing=false;
-    bool was_minus_held=false;
-    // Don't interpret a held boot/power button as a second shutdown request.
-    while(!gpio_get_level(up))vTaskDelay(pdMS_TO_TICKS(20));
+    unsigned last_progress=101;
+    // Wait for the startup gesture to be released before accepting controls.
+    while(!gpio_get_level(up)||!gpio_get_level(down))vTaskDelay(pdMS_TO_TICKS(20));
     while(1){
         uint32_t now=esp_timer_get_time()/1000;
         if(atomic_exchange(&wake_requested,false)){display_sleep(false,false);pearl_power_activity();}
-        pearl_button_event u=pearl_button_update(&ub,!gpio_get_level(up),now),d=pearl_button_update(&db,!gpio_get_level(down),now);
-        if(u!=BUTTON_NONE||d!=BUTTON_NONE){pearl_power_activity();if(screen_locked&&(!screen_manual||u==BUTTON_SHORT||d==BUTTON_SHORT))display_sleep(false,false);}
-        bool minus_held=ub.stable&&!ub.long_sent;
-        if(minus_held&&!was_minus_held){pearl_power_activity();if(screen_locked)display_sleep(false,false);}
-        if(minus_held||was_minus_held||u==BUTTON_SHORT){
-            unsigned percent=minus_held?(uint32_t)(now-ub.pressed)*100/PEARL_BUTTON_HOLD_MS:0;
+        bool minus=!gpio_get_level(up),plus=!gpio_get_level(down);
+        pearl_button_action gesture=pearl_buttons_update(&buttons,minus,plus,now);
+        if(buttons.minus.pressed||buttons.plus.pressed||gesture.volume_delta){
+            pearl_power_activity();
+            if(screen_locked)display_sleep(false,false);
+        }
+        if(gesture.volume_delta)pearl_audio_button_volume(gesture.volume_delta);
+        if(gesture.chord_active&&gesture.progress!=last_progress){
             if(example_lvgl_lock(-1)){
-                if(u==BUTTON_LONG)pearl_power_hint_hide();
-                else if(minus_held)pearl_power_hint_update(true,percent);
-                else pearl_power_hint_hide();
+                pearl_power_hint_update(true,gesture.progress);
+                example_lvgl_unlock();
+            }
+            last_progress=gesture.progress;
+        }else if(!gesture.chord_active){
+            last_progress=101;
+            if(gesture.show_help&&example_lvgl_lock(-1)){
+                pearl_power_hint_update(false,0);
                 example_lvgl_unlock();
             }
         }
-        was_minus_held=minus_held;
-        if(u==BUTTON_SHORT){pearl_audio_button_volume(-2);ESP_LOGW("pearl","Volume down GPIO%d",up);}
-        if(d==BUTTON_SHORT){pearl_audio_button_volume(2);ESP_LOGW("pearl","Volume up GPIO%d",down);}
-        if(d==BUTTON_LONG){display_sleep(!screen_locked,!screen_locked);}
-        if(u==BUTTON_LONG)enter_standby(true);
+        if(gesture.shutdown){
+            if(example_lvgl_lock(-1)){
+                pearl_power_hint_hide();
+                example_lvgl_unlock();
+            }
+            enter_standby(true);
+        }
         pearl_state playback=pearl_audio_state();bool playing=playback.ready&&!playback.paused;
         if(playing||was_playing){paused_since=now;}
         was_playing=playing;
@@ -923,18 +933,18 @@ static void enter_standby(bool manual){
     int64_t shown_at=esp_timer_get_time();
     pearl_trace_cancel();
     for(unsigned i=0;i<250&&pearl_trace_sd_busy();i++)vTaskDelay(pdMS_TO_TICKS(20));
-    if(pearl_trace_sd_busy()){standby_cancel("Card busy. Hold again to turn off.",visible);return;}
-    if(!pearl_sync_shutdown()){standby_cancel("Sync closing. Hold again to turn off.",visible);return;}
-    if(!pearl_network_shutdown()){standby_cancel("WiFi closing. Hold again to turn off.",visible);return;}
-    if(atomic_load(&rescan_running)){standby_cancel("Scanning card. Hold again when ready.",visible);return;}
+    if(pearl_trace_sd_busy()){standby_cancel("Card busy. Hold both to turn off.",visible);return;}
+    if(!pearl_sync_shutdown()){standby_cancel("Sync closing. Hold both to turn off.",visible);return;}
+    if(!pearl_network_shutdown()){standby_cancel("WiFi closing. Hold both to turn off.",visible);return;}
+    if(atomic_load(&rescan_running)){standby_cancel("Scanning card. Hold both when ready.",visible);return;}
     const int up=CONFIG_PEARL_BUTTON_UP;
-    if(pearl_power_deep_supported()&&esp_sleep_enable_ext0_wakeup(up,0)!=ESP_OK){standby_cancel("Cannot turn off. Try holding again.",visible);return;}
+    if(pearl_power_deep_supported()&&esp_sleep_enable_ext0_wakeup(up,0)!=ESP_OK){standby_cancel("Cannot turn off. Try holding both again.",visible);return;}
     pearl_audio_shutdown();
     // Shutdown alone has a short readable farewell; startup never waits for it.
     int64_t remaining=600000-(esp_timer_get_time()-shown_at);
     if(visible&&remaining>0)vTaskDelay(pdMS_TO_TICKS((remaining+999)/1000));
     display_sleep(true,true);
-    while(!gpio_get_level(up))vTaskDelay(pdMS_TO_TICKS(20));
+    while(!gpio_get_level(up)||!gpio_get_level(CONFIG_PEARL_BUTTON_DOWN))vTaskDelay(pdMS_TO_TICKS(20));
     if(pearl_power_deep_supported()){
         rtc_gpio_pullup_en(up);rtc_gpio_pulldown_dis(up);gpio_hold_en(GPIO_NUM_41);gpio_deep_sleep_hold_en();
         ESP_LOGW("pearl","Deep sleep; hold GPIO%d to wake.",up);esp_deep_sleep_start();
