@@ -24,7 +24,8 @@ int main(void){
  lv_init();static lv_color_t buffer[460*10];lv_disp_draw_buf_t draw;
  lv_disp_draw_buf_init(&draw,buffer,NULL,460*10);lv_disp_drv_t d;lv_disp_drv_init(&d);
  d.hor_res=460;d.ver_res=460;d.draw_buf=&draw;d.flush_cb=flush;lv_disp_drv_register(&d);
- pearl_power_hint_wake(40);assert(lv_bar_get_value(bar)==40);
+ pearl_power_hint_wake(false,0);assert(strstr(lv_label_get_text(label),"Hold - to turn on"));
+ pearl_power_hint_wake(true,40);assert(lv_bar_get_value(bar)==40);
  assert(strstr(lv_label_get_text(label),"to turn on"));
  step(3100);assert(!lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
  lv_refr_now(NULL);FILE *wake_file=fopen("wake.rgba","wb");assert(wake_file);
@@ -46,6 +47,18 @@ int main(void){
  assert(lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
  pearl_power_hint_update(true,30);pearl_power_hint_hide();
  assert(lv_obj_has_flag(panel,LV_OBJ_FLAG_HIDDEN));
+ pearl_power_hint_volume(-1,42);
+ assert(!lv_obj_has_flag(volume_panel,LV_OBJ_FLAG_HIDDEN)&&lv_bar_get_value(volume_bar)==42);
+ assert(!strcmp(lv_label_get_text(volume_value),"42"));
+ lv_obj_update_layout(volume_panel);
+ assert(lv_obj_get_height(volume_bar)>lv_obj_get_width(volume_bar));
+ assert(lv_color_to32(lv_obj_get_style_text_color(volume_minus,0))==lv_color_to32(lv_color_hex(0xffd75e)));
+ lv_refr_now(NULL);FILE *vf=fopen("volume.rgba","wb");assert(vf);
+ assert(fwrite(pixels,1,sizeof(pixels),vf)==sizeof(pixels));fclose(vf);
+ step(1000);pearl_power_hint_volume(1,101);step(1000);
+ assert(!lv_obj_has_flag(volume_panel,LV_OBJ_FLAG_HIDDEN)&&lv_bar_get_value(volume_bar)==100);
+ assert(lv_color_to32(lv_obj_get_style_text_color(volume_plus,0))==lv_color_to32(lv_color_hex(0xffd75e)));
+ step(850);assert(lv_obj_has_flag(volume_panel,LV_OBJ_FLAG_HIDDEN));
  puts("Minus hint: expiry, held progress, release reset, bounds, clamp and dismissal pass");
 }
 '''
@@ -56,3 +69,5 @@ with tempfile.TemporaryDirectory() as tmp:
  (root/'dist').mkdir(exist_ok=True)
  subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pixel_format','rgba','-video_size','460x460','-i',str(tmp/'wake.rgba'),'-frames:v','1',str(root/'dist/power-wake.png')],check=True)
  subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pixel_format','rgba','-video_size','460x460','-i',str(tmp/'hold.rgba'),'-frames:v','1',str(root/'dist/power-hold.png')],check=True)
+
+ subprocess.run(['ffmpeg','-v','error','-y','-f','rawvideo','-pixel_format','rgba','-video_size','460x460','-i',str(tmp/'volume.rgba'),'-frames:v','1',str(root/'dist/power-volume.png')],check=True)

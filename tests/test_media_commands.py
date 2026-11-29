@@ -23,7 +23,7 @@ static int persisted_track=-2,persisted_volume=-2,persisted_speed=-2,saved_speed
 static bool detached,detach_signaled,stopping,prefs_open,save_ok=true,missing_part;
 static char saved_selection[PEARL_PATH];
 typedef struct{int kind,value,position;}command;
-enum{PLAY,TOGGLE,STEP,VOLUME,STOP,COLLECTION,DETACH,ATTACH,SEEK,SEEK_TO,CHAPTER,SPEED};
+enum{PLAY,TOGGLE,STEP,VOLUME,STOP,COLLECTION,DETACH,ATTACH,SEEK,SEEK_TO,CHAPTER,SPEED,BUTTON_VOLUME};
 static pearl_state pearl_audio_state(void){return state;}
 static void publish(pearl_state s){state=s;}
 static void error(const char *message){state.paused=true;snprintf(state.error,sizeof(state.error),"%s",message);}
@@ -94,7 +94,10 @@ int main(void){pearl_track tracks[5]={0};pearl_library l={.tracks=tracks,.track_
  command_apply((command){.kind=PLAY,.value=3});assert(state.track==4);
  state.track=-1;state.paused=true;command_apply((command){.kind=TOGGLE});assert(state.track>=0&&state.track!=3);
  state.volume=65;command_apply((command){.kind=VOLUME,.value=35});assert(state.volume==100);
- command_apply((command){.kind=VOLUME,.value=2});assert(state.volume==100);
+ command_apply((command){.kind=VOLUME,.value=2});assert(state.volume==100&&!state.volume_feedback);
+ command_apply((command){.kind=BUTTON_VOLUME,.value=2});assert(state.volume==100&&state.volume_feedback==1&&state.volume_direction==1);
+ command_apply((command){.kind=BUTTON_VOLUME,.value=-2});assert(state.volume==98&&state.volume_feedback==2&&state.volume_direction==-1);
+ state.volume=100;
  command_apply((command){.kind=VOLUME,.value=-102});assert(state.volume==0);
  save_ok=false;int track=state.track;command_apply((command){.kind=PLAY,.value=2});assert(state.track==track);
  puts("Production commands: paused restore after rendition changes and from legacy paths, per-item resume, music fresh, split seek, chapters, completion restart, orphan rejection, failed-save guard pass");}

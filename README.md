@@ -68,6 +68,8 @@ On a book or episode’s **Now Playing** screen, tap the value under **Speed**. 
 | Power / BOOT (GPIO0) | Volume down | Stop playback and sleep; release, then hold again to wake |
 | Screen lock (GPIO48) | Volume up | Turn the display off or on while playback continues |
 
+A short press shows the current volume as a vertical meter and highlights **+** or **−**. When the player is off, tap **−** to see the wake prompt, then hold **−** until the progress bar fills. The prompt disappears after a few seconds without input.
+
 The player starts paused. It returns to the saved listening position for a book or podcast episode and to the beginning of the selected track for music.
 
 The screen sleeps after 45 seconds without interaction; tap to wake without selecting a song. Paused playback sleeps after five idle minutes. An active USB serial host blocks both automatic sleep paths; WiFi and library work also block player sleep. Deep sleep does not disconnect the battery, and standby draw has not been measured.

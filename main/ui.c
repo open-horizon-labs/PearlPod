@@ -2,6 +2,7 @@
 #include "media.h"
 #include "network.h"
 #include "power.h"
+#include "power_hint.h"
 #include "playback_speed.h"
 #include "lvgl.h"
 #include "artwork.h"
@@ -47,6 +48,7 @@ static bool choosing_removal;
 static lv_obj_t *removal_error,*removal_cancel;
 static lv_obj_t *battery,*battery_case,*battery_tip,*battery_bars[4];
 static unsigned battery_mv;
+static uint32_t last_volume_feedback;
 static unsigned *track_offsets,*browse_ids,browse_count;
 static int *album_scroll,*track_scroll;
 static pearl_view view=PEARL_ALBUMS;
@@ -369,6 +371,11 @@ static void render(void){
     lv_obj_set_style_bg_color(lv_obj_get_child(nav,0),lv_color_hex(page==-1?teal:yellow),0);
 }
 static void tick(lv_timer_t *timer){
+    pearl_state s=pearl_audio_state();
+    if(s.volume_feedback!=last_volume_feedback){
+        last_volume_feedback=s.volume_feedback;
+        if(lib&&!power_asleep&&!shutting_down)pearl_power_hint_volume(s.volume_direction,s.volume);
+    }
     if(power_asleep||shutting_down){art_result r;while(xQueueReceive(art_results,&r,0)==pdTRUE)free(r.pixels);return;}
     if(network_info){pearl_network_state n=pearl_network_snapshot();char info[400];if(n.setup)snprintf(info,sizeof(info),"%s\n\nNetwork: %s\nJoin without a password\nOpen http://192.168.4.1\n%s",n.message,n.ap_ssid,n.scanning?"Finding networks...":"");else snprintf(info,sizeof(info),"%s%s%s",n.message,n.connected?"\nIP: ":"",n.connected?n.ip:"");lv_label_set_text(network_info,info);int height=n.setup?220:88;lv_obj_set_height(network_info,height);for(int i=0;i<3;i++)lv_obj_set_y(network_buttons[i],height+12+i*72);}
     if(sync_info){
@@ -382,7 +389,7 @@ static void tick(lv_timer_t *timer){
         lv_label_set_text(hint,s.needs_wifi?"":s.playlists_ready?ready:"Only changed files are copied.");
     }
     if(!lib)return;
-    pearl_state s=pearl_audio_state();show_speed(s.speed_percent);if(page!=-6&&s.track!=lyric_track&&lyrics.text){pearl_lyrics_free(&lyrics);lyric_track=-1;}char text[160];snprintf(text,sizeof(text),"Vol %d",s.volume);lv_label_set_text(volume_label,text);
+    show_speed(s.speed_percent);if(page!=-6&&s.track!=lyric_track&&lyrics.text){pearl_lyrics_free(&lyrics);lyric_track=-1;}char text[160];snprintf(text,sizeof(text),"Vol %d",s.volume);lv_label_set_text(volume_label,text);
     lv_label_set_text(status,page==-9?"":s.error[0]?s.error:startup_error);bool error=s.error[0]||startup_error[0];if(error)lv_obj_add_flag(hint,LV_OBJ_FLAG_HIDDEN);else if(page!=-3&&page!=-9)lv_obj_clear_flag(hint,LV_OBJ_FLAG_HIDDEN);
     if(page==-3&&title){
         if(s.spoken!=rendered_spoken){render();return;}
@@ -421,7 +428,7 @@ static void lifecycle_screen(bool closing){
 }
 void pearl_ui_shutdown_begin(void){
     if(shutting_down)return;
-    save_place();shutting_down=true;pearl_lyrics_free(&lyrics);lyric_track=-1;
+    save_place();pearl_power_hint_volume_hide();shutting_down=true;pearl_lyrics_free(&lyrics);lyric_track=-1;
     lifecycle_screen(true);
 }
 void pearl_ui_shutdown_cancel(const char *reason){
@@ -466,7 +473,7 @@ void pearl_ui_scanning(void){lv_obj_add_flag(battery,LV_OBJ_FLAG_HIDDEN);if(shut
 
 void pearl_ui_removing(void){pearl_ui_scanning();if(!shutting_down){lv_label_set_text(heading,"Removing download...");lv_label_set_text(hint,"");}}
 
-void pearl_ui_power(bool asleep){power_asleep=asleep;if(asleep){show_battery();if(!shutting_down)save_place();reset_body();pearl_lyrics_free(&lyrics);lyric_track=-1;}else if(lib)render();}
+void pearl_ui_power(bool asleep){power_asleep=asleep;if(asleep){pearl_power_hint_volume_hide();show_battery();if(!shutting_down)save_place();reset_body();pearl_lyrics_free(&lyrics);lyric_track=-1;}else if(lib)render();}
 
 void pearl_ui_theme_ready(void){
  const pearl_theme *t=pearl_theme_current();bg=t->background;surface=t->surface;cream=t->text;yellow=t->accent;teal=t->secondary;

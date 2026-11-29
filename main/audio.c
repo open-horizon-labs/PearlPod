@@ -50,12 +50,13 @@ static bool prefs_open;
 static int persisted_track=-2,persisted_volume=-2,persisted_speed=-2;
 static SemaphoreHandle_t prefs_lock;
 typedef struct {int kind,value,position;} command;
-enum {PLAY,TOGGLE,STEP,VOLUME,STOP,COLLECTION,DETACH,ATTACH,SEEK,SEEK_TO,CHAPTER,SPEED};
+enum {PLAY,TOGGLE,STEP,VOLUME,STOP,COLLECTION,DETACH,ATTACH,SEEK,SEEK_TO,CHAPTER,SPEED,BUTTON_VOLUME};
 static void send(int kind,int value){if(commands){command c={.kind=kind,.value=value};if(xQueueSend(commands,&c,0)!=pdTRUE)ESP_LOGW("player","command queue full");}}
 void pearl_audio_play(int i){send(PLAY,i);}
 void pearl_audio_seek(int seconds){send(SEEK,seconds);}
 void pearl_audio_seek_to(uint32_t milliseconds){send(SEEK_TO,(int)milliseconds);}
 void pearl_audio_chapter(unsigned chapter){send(CHAPTER,(int)chapter);}
+void pearl_audio_button_volume(int delta){send(BUTTON_VOLUME,delta);}
 void pearl_audio_speed(int percent){send(SPEED,percent);}
 void pearl_audio_play_collection(int collection,int position){if(!commands||collection<0||position<0)return;command c={.kind=COLLECTION,.value=collection,.position=position};if(xQueueSend(commands,&c,0)!=pdTRUE)ESP_LOGW("player","command queue full");} void pearl_audio_toggle(void){send(TOGGLE,0);}
 void pearl_audio_step(int d){send(STEP,d);} void pearl_audio_volume(int d){send(VOLUME,d);}
@@ -181,7 +182,7 @@ static void preference_task(void *arg){
 }
 static void command_apply(command c){
     pearl_state s=pearl_audio_state();
-    if(detached&&c.kind!=ATTACH&&c.kind!=STOP&&c.kind!=VOLUME)return;
+    if(detached&&c.kind!=ATTACH&&c.kind!=STOP&&c.kind!=VOLUME&&c.kind!=BUTTON_VOLUME)return;
     if((c.kind==PLAY||c.kind==COLLECTION||c.kind==STEP)&&!save())return;
     if(c.kind==PLAY && pearl_track_playable(library,c.value)){active_collection=-1;select_position(&s,c.value,true,true);}
     else if(c.kind==COLLECTION){unsigned index=c.value,position=c.position;if(index<library->collection_count&&position<library->collections[index].count){active_collection=index;collection_position=position;select_position(&s,library->collections[index].tracks[position],true,true);for(unsigned n=0;n<library->collections[index].count;n++)if(library->collections[index].tracks[n]==(unsigned)s.track)collection_position=n;}}
@@ -196,7 +197,13 @@ static void command_apply(command c){
         if(!s.spoken||!pearl_speed_valid(c.value)||s.speed_percent==c.value)return;
         s.speed_percent=c.value;s.seeking=!s.paused;s.error[0]=0;playback_epoch++;
     }
-    else if(c.kind==VOLUME)s.volume=pearl_volume(s.volume,c.value,PEARL_VOLUME_MAX);
+    else if(c.kind==VOLUME||c.kind==BUTTON_VOLUME){
+        s.volume=pearl_volume(s.volume,c.value,PEARL_VOLUME_MAX);
+        if(c.kind==BUTTON_VOLUME){
+            s.volume_direction=c.value>0?1:-1;
+            s.volume_feedback++;
+        }
+    }
     else if(c.kind==STOP){s.paused=true;stopping=true;}
     publish(s);
     if(c.kind==TOGGLE||c.kind==SEEK||c.kind==SEEK_TO||c.kind==CHAPTER||c.kind==SPEED||c.kind==STOP)save();

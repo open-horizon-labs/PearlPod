@@ -505,35 +505,43 @@ void pearl_sd_bench(void){
 static void library_task(void *arg);
 static void buttons_task(void *arg);
 
-// Latch an early release even while the display is being initialized.
-static atomic_bool wake_released;
-static int64_t wake_started;
+// The timer alone records presses once boot begins. A release clears the hold.
+#define PEARL_WAKE_HINT_MS 3500u
+static atomic_uint wake_press;
+static atomic_bool wake_confirmed;
 static void wake_button_sample(void *arg){
     (void)arg;
-    if(esp_timer_get_time()-wake_started < PEARL_BUTTON_HOLD_MS*1000LL &&
-       gpio_get_level(CONFIG_PEARL_BUTTON_UP))atomic_store(&wake_released,true);
+    uint32_t now=esp_timer_get_time()/1000;
+    unsigned press=atomic_load(&wake_press);
+    if(press&&now-(press-1)>=PEARL_BUTTON_HOLD_MS)atomic_store(&wake_confirmed,true);
+    else if(gpio_get_level(CONFIG_PEARL_BUTTON_UP))atomic_store(&wake_press,0);
+    else if(!press)atomic_store(&wake_press,now+1);
 }
 static void wake_hold_finish(esp_timer_handle_t monitor){
     lv_obj_set_style_bg_color(lv_scr_act(),lv_color_hex(0x101827),0);
+    uint32_t last_input=esp_timer_get_time()/1000;
+    bool confirmed;
     for(;;){
-        wake_button_sample(NULL);
-        if(atomic_load(&wake_released))break;
-        unsigned elapsed=(unsigned)((esp_timer_get_time()-wake_started)/1000);
-        pearl_power_hint_wake(elapsed>=PEARL_BUTTON_HOLD_MS?100:elapsed*100/PEARL_BUTTON_HOLD_MS);
+        confirmed=atomic_load(&wake_confirmed);
+        unsigned press=atomic_load(&wake_press);
+        uint32_t now=esp_timer_get_time()/1000;
+        if(press||confirmed)last_input=now;
+        else if(now-last_input>=PEARL_WAKE_HINT_MS)break;
+        unsigned percent=confirmed?100:press?(now-(press-1))*100/PEARL_BUTTON_HOLD_MS:0;
+        pearl_power_hint_wake(press||confirmed,percent);
         lv_timer_handler();lv_refr_now(NULL);
-        if(elapsed>=PEARL_BUTTON_HOLD_MS)break;
+        if(confirmed)break;
         vTaskDelay(pdMS_TO_TICKS(20));
     }
     ESP_ERROR_CHECK(esp_timer_stop(monitor));ESP_ERROR_CHECK(esp_timer_delete(monitor));
-    if(atomic_load(&wake_released)){
-        pearl_power_hint_hide();
-        // No card scan, network, decoder or audio startup on a cancelled wake.
+    pearl_power_hint_hide();
+    if(!confirmed){
+        // Keep the DAC asleep and leave the card and network alone during the hint.
         esp_lcd_panel_disp_on_off(player_panel,false);panel_qspi_amoled_sleep(player_panel,true);
         ESP_ERROR_CHECK(esp_sleep_enable_ext0_wakeup(CONFIG_PEARL_BUTTON_UP,0));
         rtc_gpio_pullup_en(CONFIG_PEARL_BUTTON_UP);rtc_gpio_pulldown_dis(CONFIG_PEARL_BUTTON_UP);
         esp_deep_sleep_start();
     }
-    pearl_power_hint_hide();
 }
 
 void app_main(void)
@@ -543,18 +551,15 @@ void app_main(void)
     gpio_set_direction(CONFIG_PEARL_BUTTON_UP,GPIO_MODE_INPUT);gpio_pullup_en(CONFIG_PEARL_BUTTON_UP);
     bool button_wake=esp_sleep_get_wakeup_cause()==ESP_SLEEP_WAKEUP_EXT0 ||
                      !gpio_get_level(CONFIG_PEARL_BUTTON_UP);
+    int64_t wake_started=esp_timer_get_time();
     esp_timer_handle_t wake_monitor=NULL;
     if(button_wake){
-        wake_started=esp_timer_get_time();atomic_store(&wake_released,false);
         wake_button_sample(NULL);
         const esp_timer_create_args_t monitor={.callback=wake_button_sample,.name="wake_hold"};
         ESP_ERROR_CHECK(esp_timer_create(&monitor,&wake_monitor));
         ESP_ERROR_CHECK(esp_timer_start_periodic(wake_monitor,20000));
     }
     pearl_power_activity();
-    library_access=xSemaphoreCreateMutex();
-    esp_err_t nvs_err=nvs_flash_init();
-    if(nvs_err!=ESP_OK)ESP_LOGW("pearl","Preferences unavailable: %s",esp_err_to_name(nvs_err));
     static lv_disp_draw_buf_t disp_buf; // contains internal graphic buffer(s) called draw buffer(s)
     static lv_disp_drv_t disp_drv;      // contains callback functions
 
@@ -644,6 +649,9 @@ void app_main(void)
     if(button_wake)wake_hold_finish(wake_monitor);
     // Keep the DAC's sleep reset hold until the wake gesture is accepted.
     gpio_deep_sleep_hold_dis();gpio_hold_dis(GPIO_NUM_41);
+    library_access=xSemaphoreCreateMutex();
+    esp_err_t nvs_err=nvs_flash_init();
+    if(nvs_err!=ESP_OK)ESP_LOGW("pearl","Preferences unavailable: %s",esp_err_to_name(nvs_err));
 
 #if EXAMPLE_USE_TOUCH
     ESP_LOGI(TAG, "Initialize I2C bus");
@@ -852,20 +860,21 @@ static void buttons_task(void *arg)
         uint32_t now=esp_timer_get_time()/1000;
         if(atomic_exchange(&wake_requested,false)){display_sleep(false,false);pearl_power_activity();}
         pearl_button_event u=pearl_button_update(&ub,!gpio_get_level(up),now),d=pearl_button_update(&db,!gpio_get_level(down),now);
-        if(u!=BUTTON_NONE||d!=BUTTON_NONE){pearl_power_activity();if(screen_locked&&!screen_manual)display_sleep(false,false);}
+        if(u!=BUTTON_NONE||d!=BUTTON_NONE){pearl_power_activity();if(screen_locked&&(!screen_manual||u==BUTTON_SHORT||d==BUTTON_SHORT))display_sleep(false,false);}
         bool minus_held=ub.stable&&!ub.long_sent;
         if(minus_held&&!was_minus_held){pearl_power_activity();if(screen_locked)display_sleep(false,false);}
         if(minus_held||was_minus_held||u==BUTTON_SHORT){
             unsigned percent=minus_held?(uint32_t)(now-ub.pressed)*100/PEARL_BUTTON_HOLD_MS:0;
             if(example_lvgl_lock(-1)){
                 if(u==BUTTON_LONG)pearl_power_hint_hide();
-                else pearl_power_hint_update(minus_held,percent);
+                else if(minus_held)pearl_power_hint_update(true,percent);
+                else pearl_power_hint_hide();
                 example_lvgl_unlock();
             }
         }
         was_minus_held=minus_held;
-        if(u==BUTTON_SHORT){pearl_audio_volume(-2);ESP_LOGW("pearl","Volume down GPIO%d",up);}
-        if(d==BUTTON_SHORT){pearl_audio_volume(2);ESP_LOGW("pearl","Volume up GPIO%d",down);}
+        if(u==BUTTON_SHORT){pearl_audio_button_volume(-2);ESP_LOGW("pearl","Volume down GPIO%d",up);}
+        if(d==BUTTON_SHORT){pearl_audio_button_volume(2);ESP_LOGW("pearl","Volume up GPIO%d",down);}
         if(d==BUTTON_LONG){display_sleep(!screen_locked,!screen_locked);}
         if(u==BUTTON_LONG)enter_standby(true);
         pearl_state playback=pearl_audio_state();bool playing=playback.ready&&!playback.paused;
