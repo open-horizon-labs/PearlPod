@@ -1,8 +1,8 @@
 # PearlPod
 
-**PearlPod plays music, podcasts and audiobooks offline from microSD.** It runs on the CS43131 FakePod Nano and plays through the 3.5 mm headphone jack. Books and podcasts remember where you stopped and support pitch-preserving playback from **0.75× to 2×**. The touchscreen also supports music playlists, lyrics and personal themes.
+**PearlPod plays music, podcasts and audiobooks offline from microSD.** It runs on the CS43131 FakePod Nano and plays through the 3.5 mm headphone jack. Books and podcasts remember where you stopped and support pitch-preserving playback from **0.75× to 2×**. Browse music by album, artist or playlist, follow timed lyrics, and customize the player with your own themes.
 
-PearlPod is part of [HiPhi.audio](https://hiphi.audio/pearlpod.html). Use Wi-Fi to sync selected media from your home library, then listen offline.
+PearlPod is part of [HiPhi.audio](https://hiphi.audio/pearlpod.html). Copy music directly to the card or use Wi-Fi to sync selected music, books and podcasts from your home library.
 
 [See the player and its features](https://hiphi.audio/pearlpod.html) · [Install over USB](https://hiphi.audio/flash/pearlpod/) · [Download firmware](https://github.com/open-horizon-labs/pearlpod-releases/releases) · [Buy the hardware](https://www.tindie.com/products/johnson/fakepod-nano-cnc-aluminum-amoled-audio-player/)
 
@@ -10,15 +10,30 @@ PearlPod is part of [HiPhi.audio](https://hiphi.audio/pearlpod.html). Use Wi-Fi 
 
 ## See what it does
 
-Jude’s Skyfarm theme supplies the artwork, colors and greetings in these firmware renders. The book and podcast titles are sample content.
+These firmware renders show Pearl’s Hero Academy and Music Classroom themes alongside Jude’s Skyfarm theme. Media titles, lyrics and sync progress use sample data.
 
-| Welcome | Audiobooks | Now Playing |
-| --- | --- | --- |
-| <img src="docs/ui/jude-example/welcome.png" width="230" alt="Skyfarm welcome with Welcome, Jude! and Ponder and deliberate"> | <img src="docs/ui/jude-example/audiobooks.png" width="230" alt="Audiobooks list showing A journey home"> | <img src="docs/ui/jude-example/audiobook-playing.png" width="230" alt="Paused audiobook with its listening position, chapter controls and 1.50x speed"> |
+### Music
 
-| Podcasts | Playback speed | Farewell |
-| --- | --- | --- |
-| <img src="docs/ui/jude-example/podcasts.png" width="230" alt="Podcasts list showing Stories on the road"> | <img src="docs/ui/jude-example/speed.png" width="230" alt="Playback speed controls with 1.50x selected"> | <img src="docs/ui/jude-example/farewell.png" width="230" alt="Skyfarm farewell with See you, Jude! and Disciplined and calm"> |
+| Music browser | Music playback |
+| --- | --- |
+| <img src="docs/ui/jude-example/music-browse.png" width="230" alt="Music library with albums and track counts in Jude’s Skyfarm theme"> | <img src="docs/ui/personal-example/personal-playing.png" width="230" alt="Music playing with Hero Academy artwork and a Lyrics button in Pearl’s theme"> |
+| **Lyrics** | **Playlist sync** |
+| <img src="docs/ui/personal-example/personal-lyrics.png" width="230" alt="Timed lyrics with the current line highlighted and a Follow button in Pearl’s theme"> | <img src="docs/ui/jude-example/music-sync.png" width="230" alt="Playlist sync with the current song, progress and estimated time in Jude’s theme"> |
+
+### Audiobooks and podcasts
+
+| Audiobooks | Podcasts |
+| --- | --- |
+| <img src="docs/ui/jude-example/audiobooks.png" width="230" alt="Audiobooks list showing A journey home"> | <img src="docs/ui/jude-example/podcasts.png" width="230" alt="Podcasts list showing Stories on the road"> |
+| **Audiobook playback** | **Playback speed** |
+| <img src="docs/ui/jude-example/audiobook-playing.png" width="230" alt="Paused audiobook with its listening position, chapter controls and 1.50x speed"> | <img src="docs/ui/jude-example/speed.png" width="230" alt="Playback speed controls with 1.50x selected"> |
+
+### Personal themes
+
+| Welcome | Farewell |
+| --- | --- |
+| <img src="docs/ui/jude-example/welcome.png" width="230" alt="Skyfarm welcome with Welcome, Jude! and Ponder and deliberate"> | <img src="docs/ui/personal-example/personal-farewell.png" width="230" alt="Music Classroom farewell with Rest well, Pearl! and Class dismissed. Dreams begin."> |
+| <img src="docs/ui/personal-example/personal-classroom.png" width="230" alt="Music Classroom welcome with Welcome, Pearl! and Today’s lesson: your favorite music."> | <img src="docs/ui/jude-example/farewell.png" width="230" alt="Skyfarm farewell with See you, Jude! and Disciplined and calm"> |
 
 ## Player features
 
@@ -38,13 +53,13 @@ Jude’s Skyfarm theme supplies the artwork, colors and greetings in these firmw
 
 1. Install with desktop Chrome or Edge and a USB data cable using the flash page above.
 2. For music, copy MP3, FLAC or WAV files to `music/` on microSD. Ordinary folders such as `music/Artist/Album/01 - Title.mp3` work. For books and podcasts, configure [your Audiobookshelf account and the household media service](docs/MEDIA-LIBRARY.md#sync-contract), then use **Library → Sync now**. The service prepares MP3 for the player.
-3. PearlPod opens directly to **Music**, **Audiobooks** or **Podcasts** when only that type is on the card. With multiple types, **Library** shows the available categories. Tap the list icon at the upper left of a category to get to Library. After copying files manually, choose **Rescan card**.
+3. PearlPod opens directly to **Music**, **Audiobooks** or **Podcasts** when only that type is on the card. With multiple types, **Library** shows the available categories. Tap the list icon at the upper left of a category to get to Library. For music, open an album and tap a song. After copying files manually, choose **Rescan card**.
 
 Boot loads a saved library index. A missing or invalid index triggers a scan; a changed sync rebuilds it. See [index behavior](docs/LIBRARY-INDEX.md).
 
 ## Controls
 
-In Music, browse by album, artist, folder or playlist. Swipe vertically to scroll, or use the page buttons for longer lists. Music’s previous and next buttons follow the selected collection’s order.
+In Music, browse by album, artist, folder or playlist. Swipe vertically to scroll. On longer lists, use the page buttons or swipe left for the next page. Swipe right from a track list to return to its collection browser. Music’s previous and next buttons follow the selected collection’s order.
 
 On a book or episode’s **Now Playing** screen, tap the value under **Speed**. Use **Slower** and **Faster** to adjust from **0.75× to 2×**, or tap **Normal speed** to return to **1×**. The player remembers your spoken speed across restarts. Bookmarks, chapters and jump controls follow the original recording’s timeline. Music plays at **1×**.
 
@@ -73,7 +88,9 @@ Wi-Fi stays off at startup. Open **Library → WiFi → Set up WiFi**, then join
 
 You can also import credentials from a root-level `wifi.toml` using [the example](examples/wifi.toml.example). A successful import replaces the saved network list and removes the file; a failed import preserves both. See [file format and limits](docs/CARD-WIFI.md).
 
-Pause playback, then open **Library → Sync now → Start sync**. Each player can sync audiobooks and episodes selected for its own Audiobookshelf listener. The household service also supports music sync from Plex `PP:` playlists. [Listener setup and sync behavior](docs/MEDIA-LIBRARY.md#sync-contract) · [Household media service](https://github.com/open-horizon-labs/media-prep-service).
+Pause playback, then open **Library → Sync now → Start sync**. Each player can sync audiobooks and episodes selected for its own Audiobookshelf listener. [Listener setup and sync behavior](docs/MEDIA-LIBRARY.md#sync-contract).
+
+For music sync, the household service exports the selected Plex profile’s `PP:` playlists. The prefix is stripped on the card. The service prepares music with FFmpeg, carries over artwork and supplied lyrics, and copies shared songs once. The player shows the current song, progress and estimated time. Interrupted syncs can reuse completed downloads. [Household media service](https://github.com/open-horizon-labs/media-prep-service).
 
 Setup, diagnostics and sync have no PearlPod login. Use them on your trusted home network. **Connect for diagnostics** exposes a read-only `/status` endpoint at the player’s LAN address. Setup expires after five inactive minutes and diagnostics after fifteen minutes; the radio turns off when the session ends. See [WiFi verification](docs/WIFI-EXECUTION.md) and [sync evidence](docs/SYNC-IMPLEMENTATION.md).
 
