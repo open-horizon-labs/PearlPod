@@ -46,8 +46,9 @@ static int removal_group;
 static unsigned removal_track;
 static bool choosing_removal;
 static lv_obj_t *removal_error,*removal_cancel;
-static lv_obj_t *battery,*battery_case,*battery_tip,*battery_bars[4];
+static lv_obj_t *battery,*battery_gauge,*battery_case,*battery_tip,*battery_bars[4],*battery_usb;
 static unsigned battery_mv;
+static bool battery_usb_host;
 static uint32_t last_volume_feedback;
 static unsigned *track_offsets,*browse_ids,browse_count;
 static int *album_scroll,*track_scroll;
@@ -66,10 +67,18 @@ typedef struct {uint8_t *pixels;unsigned generation;int slot;} art_result;
 static void render(void);
 static void show_battery(void){
     if(!battery)return;
-    if(!lib||page==-2||page==-9||power_asleep||shutting_down||!battery_mv){
+    if(!lib||page==-2||page==-9||power_asleep||shutting_down||(!battery_mv&&!battery_usb_host)){
         lv_obj_add_flag(battery,LV_OBJ_FLAG_HIDDEN);
         return;
     }
+    lv_obj_set_x(battery,battery_mv&&battery_usb_host?188:209);
+    if(battery_usb_host){
+        lv_obj_set_x(battery_usb,battery_mv?48:4);
+        lv_obj_set_style_text_color(battery_usb,lv_color_hex(cream),0);
+        lv_obj_clear_flag(battery_usb,LV_OBJ_FLAG_HIDDEN);
+    }else lv_obj_add_flag(battery_usb,LV_OBJ_FLAG_HIDDEN);
+    if(battery_mv)lv_obj_clear_flag(battery_gauge,LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(battery_gauge,LV_OBJ_FLAG_HIDDEN);
     unsigned bars=1+(battery_mv>3600)+(battery_mv>=3750)+(battery_mv>=3950);
     lv_color_t color=lv_color_hex(battery_mv<=3600?yellow:teal);
     lv_obj_set_style_border_color(battery_case,color,0);
@@ -80,9 +89,10 @@ static void show_battery(void){
     }
     lv_obj_clear_flag(battery,LV_OBJ_FLAG_HIDDEN);
 }
-void pearl_ui_battery_update(unsigned millivolts){
-    if(battery_mv==millivolts)return;
+void pearl_ui_battery_update(unsigned millivolts,bool usb_host){
+    if(battery_mv==millivolts&&battery_usb_host==usb_host)return;
     battery_mv=millivolts;
+    battery_usb_host=usb_host;
     show_battery();
 }
 static pearl_lyrics lyrics;
@@ -448,13 +458,15 @@ static lv_obj_t *battery_part(lv_obj_t *parent,int x,int y,int width,int height)
 void pearl_ui_start(void){
     lv_obj_t *screen=lv_scr_act();lv_obj_set_style_bg_color(screen,lv_color_hex(bg),0);lv_obj_set_style_pad_all(screen,0,0);lv_obj_clear_flag(screen,LV_OBJ_FLAG_SCROLLABLE);lv_obj_add_event_cb(screen,gesture,LV_EVENT_GESTURE,NULL);
     heading=label(screen,"Hello!",18,12,424,&lv_font_montserrat_28);
-    battery=battery_part(screen,209,46,42,12);
-    battery_case=battery_part(battery,0,0,38,12);
+    battery=battery_part(screen,209,43,84,16);
+    battery_gauge=battery_part(battery,0,3,42,12);
+    battery_usb=label(battery,"USB",48,0,36,&lv_font_montserrat_16);
+    battery_case=battery_part(battery_gauge,0,0,38,12);
     lv_obj_set_style_border_width(battery_case,1,0);
     lv_obj_set_style_radius(battery_case,2,0);
-    battery_tip=battery_part(battery,38,3,3,6);
+    battery_tip=battery_part(battery_gauge,38,3,3,6);
     lv_obj_set_style_bg_opa(battery_tip,LV_OPA_COVER,0);
-    for(unsigned i=0;i<4;i++)battery_bars[i]=battery_part(battery,3+i*8,3,6,6);
+    for(unsigned i=0;i<4;i++)battery_bars[i]=battery_part(battery_gauge,3+i*8,3,6,6);
     body=lv_obj_create(screen);lv_obj_set_pos(body,18,60);lv_obj_set_size(body,424,304);lv_obj_set_style_bg_opa(body,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(body,0,0);lv_obj_set_style_pad_all(body,0,0);lv_obj_set_scroll_dir(body,LV_DIR_VER);
     back=button(screen,LV_SYMBOL_LEFT,18,4,64,52,go_back,NULL);
     page_prev=button(screen,LV_SYMBOL_LEFT,298,4,64,52,track_page,(void *)(intptr_t)-1);page_next=button(screen,LV_SYMBOL_RIGHT,378,4,64,52,track_page,(void *)(intptr_t)1);

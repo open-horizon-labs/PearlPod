@@ -478,7 +478,7 @@ static void example_lvgl_port_task(void *arg)
         // Lock the mutex due to the LVGL APIs are not thread-safe
         if (example_lvgl_lock(-1)) {
             device_battery_ui_poll((uint32_t)(esp_timer_get_time()/1000));
-            pearl_ui_battery_update(device_battery_ui_millivolts());
+            pearl_ui_battery_update(device_battery_ui_millivolts(),usb_serial_jtag_is_connected());
             task_delay_ms = lv_timer_handler();
             // Release the mutex
             example_lvgl_unlock();
