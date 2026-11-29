@@ -126,14 +126,14 @@ For a boot loop, use `tools/recover.sh`. It retries up to twenty times to catch 
 
 ## Build locally
 
-Install ESP-IDF **v5.5.5** and source its `export.sh`. Host checks also need a C compiler, Node.js and a `.venv` Python environment with Pillow; codec checks need FFmpeg.
+Install ESP-IDF **v6.1.1** and source its `export.sh`. Host checks also need a C compiler, Node.js and a `.venv` Python environment with Pillow; codec checks need FFmpeg.
 
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install Pillow
+tools/build.sh
 tools/check.sh
 tools/check_codecs.sh
-tools/build.sh
 tools/flash.sh /dev/cu.usbmodemDEVICE
 ```
 

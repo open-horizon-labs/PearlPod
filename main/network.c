@@ -26,6 +26,9 @@ static esp_err_t diagnostics(httpd_req_t *r) {
   if (!json)
     return httpd_resp_send_err(r, HTTPD_500_INTERNAL_SERVER_ERROR,
                                "Out of memory");
+  uint32_t causes=esp_sleep_get_wakeup_causes();
+  // Keep the diagnostics field in the original single-cause enum format.
+  int wake_cause=causes?__builtin_ctz(causes):ESP_SLEEP_WAKEUP_UNDEFINED;
   int length = snprintf(
       json, 1200,
       "{\"uptime_ms\":%llu,\"reset_reason\":%d,\"wake_cause\":%d,\"battery_"
@@ -38,7 +41,7 @@ static esp_err_t diagnostics(httpd_req_t *r) {
       "\"scanning\":%s,\"retries\":%u,\"disconnect_reason\":%u,\"lease_"
       "seconds\":%llu},\"sync\":{\"busy\":%s}}",
       (unsigned long long)(esp_timer_get_time() / 1000), esp_reset_reason(),
-      esp_sleep_get_wakeup_cause(), audio.ready ? "true" : "false",
+      wake_cause, audio.ready ? "true" : "false",
       audio.ready && !audio.paused ? "true" : "false", audio.track,
       audio.volume, (unsigned long)audio.seconds, albums, tracks,
       pearl_power_screen_asleep() ? "true" : "false",

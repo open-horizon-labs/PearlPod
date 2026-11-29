@@ -1,6 +1,6 @@
 #include "managed.h"
 #include "cJSON.h"
-#include "mbedtls/sha256.h"
+#include "psa/crypto.h"
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
 #endif
@@ -66,25 +66,23 @@ static bool checksum(const char *path, const char *sha) {
     fclose(f);
     return false;
   }
-  mbedtls_sha256_context ctx;
-  mbedtls_sha256_init(&ctx);
-  mbedtls_sha256_starts(&ctx, 0);
+  psa_hash_operation_t hash=PSA_HASH_OPERATION_INIT;
+  bool ok=psa_hash_setup(&hash,PSA_ALG_SHA_256)==PSA_SUCCESS;
   size_t n;
-
-  while ((n = fread(buf, 1, 16384, f)))
-    mbedtls_sha256_update(&ctx, buf, n);
-
+  while(ok&&(n=fread(buf,1,16384,f)))
+    ok=psa_hash_update(&hash,buf,n)==PSA_SUCCESS;
   unsigned char digest[32];
-  mbedtls_sha256_finish(&ctx, digest);
-  mbedtls_sha256_free(&ctx);
-  bool ok = !ferror(f);
+  size_t written;
+  ok=ok&&!ferror(f)&&psa_hash_finish(&hash,digest,sizeof(digest),&written)==PSA_SUCCESS&&written==sizeof(digest);
+  psa_hash_abort(&hash);
   fclose(f);
   free(buf);
+  if(!ok)return false;
 
   char hex[65];
   for (int i = 0; i < 32; i++)
     snprintf(hex + i * 2, 3, "%02x", digest[i]);
-  return ok && !strncmp(hex, sha, 64);
+  return !strncmp(hex, sha, 64);
 }
 static bool read_activation(activation *record) {
   memset(record, 0, sizeof(*record));

@@ -5,7 +5,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 audio = (root / 'main/audio.c').read_text()
-init = audio[audio.index('static esp_err_t dac_init('):audio.index('static bool save(')]
+init = audio[audio.index('static esp_err_t cs_write('):audio.index('static bool save(')]
 emit = audio[audio.index('static bool write_output('):audio.index('static bool drain_stretch(')]
 seams = r'''
 #include "audio_volume.h"
@@ -26,16 +26,44 @@ seams = r'''
 #define ESP_LOGE(...) ((void)0)
 #define pdMS_TO_TICKS(x) (x)
 typedef int esp_err_t;
-static int cs_addr,tx;
+#define I2C_NUM_0 0
+#define I2C_ADDR_BIT_LEN_7 0
+typedef void *i2c_master_bus_handle_t;
+typedef void *i2c_master_dev_handle_t;
+typedef struct { int dev_addr_length;unsigned device_address,scl_speed_hz; } i2c_device_config_t;
+static i2c_master_dev_handle_t cs_device;
+static int tx;
+static unsigned attached,detached,address;
 static unsigned writes;
 static uint32_t addresses[64];static uint8_t values[64];
 static void gpio_set_direction(int a,int b){(void)a;(void)b;}
 static void gpio_set_level(int a,int b){(void)a;(void)b;}
 static void vTaskDelay(int a){(void)a;}
-static int cs_read(uint32_t r,uint8_t *v){
- *v=r==0x10000?0x43:r==0x10001?0x13:0x10;return ESP_OK;
+static int i2c_master_get_bus_handle(int port,i2c_master_bus_handle_t *bus){
+ assert(port==0);*bus=&tx;return ESP_OK;
 }
-static int cs_write(uint32_t r,uint8_t v){addresses[writes]=r;values[writes++]=v;return ESP_OK;}
+static int i2c_master_bus_add_device(i2c_master_bus_handle_t bus,const i2c_device_config_t *c,i2c_master_dev_handle_t *dev){
+ assert(bus==&tx&&!address&&c->scl_speed_hz==200000&&c->dev_addr_length==I2C_ADDR_BIT_LEN_7);
+ address=c->device_address;*dev=&address;attached++;return ESP_OK;
+}
+static int i2c_master_bus_rm_device(i2c_master_dev_handle_t dev){
+ assert(dev==&address&&address);address=0;detached++;return ESP_OK;
+}
+static uint32_t reg_address(const uint8_t *b){
+ assert(b[3]==0);return (uint32_t)b[0]<<16|(uint32_t)b[1]<<8|b[2];
+}
+static int i2c_master_transmit_receive(i2c_master_dev_handle_t dev,const uint8_t *b,size_t bn,uint8_t *v,size_t vn,int ms){
+ assert(dev==&address&&bn==4&&vn==1&&ms==60);
+ if(address==0x30)return ESP_FAIL;
+ uint32_t r=reg_address(b);
+ *v=r==0x10000?0x43:r==0x10001?0x13:0x10;
+ if(address==0x31&&r==0x10000)*v=0x42;
+ return ESP_OK;
+}
+static int i2c_master_transmit(i2c_master_dev_handle_t dev,const uint8_t *b,size_t n,int ms){
+ assert(dev==&address&&address==0x32&&n==5&&ms==60);
+ addresses[writes]=reg_address(b);values[writes++]=b[4];return ESP_OK;
+}
 typedef struct {int volume;unsigned milliseconds,seconds;} pearl_state;
 static pearl_state state;
 static pearl_state pearl_audio_state(void){return state;}
@@ -54,7 +82,7 @@ static unsigned reg(uint32_t address){for(unsigned i=0;i<writes;i++)if(addresses
 '''
 checks = r'''
 int main(void){
- assert(dac_init()==ESP_OK);assert(reg(0x90001)==0&&reg(0x90002)==0);
+ assert(dac_init()==ESP_OK);assert(attached==3&&detached==2&&address==0x32);assert(reg(0x90001)==0&&reg(0x90002)==0);
  assert(reg(0x20000)&0x10); /* Set output range while HP remains powered down. */
 #if CONFIG_PEARL_HIGH_IMPEDANCE_OUTPUT
  assert(reg(0x80000)==0x31&&reg(0xb0000)==0x1e);

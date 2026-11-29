@@ -7,8 +7,8 @@ import subprocess
 
 sdk = Path(os.environ['IDF_PATH'])
 source = sdk / 'components/esp_hw_support/spi_bus_lock.c'
-before = 'e3a431ce00e5afcb5e43797a9d0857fcedd87dbba6f6e63dcf56c2aadaae20ab'
-after = '255730f40ae2e4cb88419cb7fb7462d3afa07d4a5f0c842c0d3aab860105b12f'
+before = 'fc0d43dc419c3b1e57ddc431569a732d13f0012b4ea4030701b9f13a392d31e8'
+after = 'f440987daedea86d0bd59fc5faa0ab6a056fddec13f5f8f9dfc728dabe0c431a'
 digest = hashlib.sha256(source.read_bytes()).hexdigest()
 if digest == before:
     patch = Path(__file__).parent / 'idf-patches/spi-bg-exit-race.patch'

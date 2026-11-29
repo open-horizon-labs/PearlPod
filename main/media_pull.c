@@ -6,7 +6,7 @@
 #include "esp_http_client.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "mbedtls/sha256.h"
+#include "psa/crypto.h"
 #include "mbedtls/platform_util.h"
 #include <ctype.h>
 #include <errno.h>
@@ -54,12 +54,16 @@ static void close_http(void *arg){transfer *t=arg;if(t->client){esp_http_client_
 static void yield_http(void *arg){(void)arg;vTaskDelay(1);}
 static bool verify(void *arg,const char *path){
  transfer *t=arg;FILE *f=fopen(path,"rb");if(!f)return false;
- unsigned char *buffer=malloc(8192),digest[32];mbedtls_sha256_context hash;mbedtls_sha256_init(&hash);
- bool ok=buffer&&mbedtls_sha256_starts(&hash,0)==0;size_t n;
- while(ok&&(n=fread(buffer,1,8192,f))){if(canceled(t)||mbedtls_sha256_update(&hash,buffer,n))ok=false;else vTaskDelay(1);}
- if(ferror(f))ok=false;
- if(ok&&mbedtls_sha256_finish(&hash,digest))ok=false;
- fclose(f);free(buffer);mbedtls_sha256_free(&hash);
+ unsigned char *buffer=malloc(8192),digest[32];
+ psa_hash_operation_t hash=PSA_HASH_OPERATION_INIT;
+ bool ok=buffer&&psa_hash_setup(&hash,PSA_ALG_SHA_256)==PSA_SUCCESS;
+ size_t n,written;
+ while(ok&&(n=fread(buffer,1,8192,f))){
+    ok=!canceled(t)&&psa_hash_update(&hash,buffer,n)==PSA_SUCCESS;
+    if(ok)vTaskDelay(1);
+ }
+ ok=ok&&!ferror(f)&&psa_hash_finish(&hash,digest,sizeof(digest),&written)==PSA_SUCCESS&&written==sizeof(digest);
+ fclose(f);free(buffer);psa_hash_abort(&hash);
  if(!ok)return false;
  char actual[65];for(unsigned i=0;i<32;i++)snprintf(actual+i*2,3,"%02x",digest[i]);
  return !strcmp(actual,t->expected);

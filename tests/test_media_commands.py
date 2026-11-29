@@ -106,6 +106,6 @@ int main(void){pearl_track tracks[5]={0};pearl_library l={.tracks=tracks,.track_
 with tempfile.TemporaryDirectory(prefix='pearl-media-command.') as d:
  p=Path(d)/'commands.c';p.write_text(code)
  shared=root/'shared/embedded-services/components'
- env=os.environ.copy();env['C_INCLUDE_PATH']=str(shared/'media_library/include')+':'+str(shared/'device_input/include')+':'+str(Path(os.environ['IDF_PATH'])/'components/json/cJSON')
+ env=os.environ.copy();env['C_INCLUDE_PATH']=str(shared/'media_library/include')+':'+str(shared/'device_input/include')+':'+os.environ.get('C_INCLUDE_PATH','')
  subprocess.run(['cc','-Wall','-Wextra','-Werror','-Wno-unused-variable','-fsanitize=address,undefined','-ffunction-sections','-fdata-sections','-I',str(root/'main'),str(p),str(root/'main/library.c'),str(shared/'device_input/device_input.c'),str(shared/'media_library/media_library.c'),'-Wl,--gc-sections','-o',d+'/test'],env=env,check=True)
  subprocess.run([d+'/test'],check=True)

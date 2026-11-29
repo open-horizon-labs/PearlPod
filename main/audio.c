@@ -8,7 +8,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "driver/i2s_std.h"
-#include "driver/i2c.h"
+#include "driver/i2c_master.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_attr.h"
@@ -38,7 +38,7 @@ static QueueHandle_t commands;
 static SemaphoreHandle_t state_lock;
 static pearl_state state={.track=-1,.volume=20,.speed_percent=100,.paused=true};
 static i2s_chan_handle_t tx;
-static int cs_addr=-1;
+static i2c_master_dev_handle_t cs_device;
 static atomic_bool stopping,detached,worker_running,preferences_running;
 static bool detach_signaled;
 static SemaphoreHandle_t reload_done;
@@ -63,14 +63,34 @@ void pearl_audio_step(int d){send(STEP,d);} void pearl_audio_volume(int d){send(
 pearl_state pearl_audio_state(void){pearl_state s;if(!state_lock)return state;xSemaphoreTake(state_lock,portMAX_DELAY);s=state;xSemaphoreGive(state_lock);return s;}
 static void publish(pearl_state s){if(!state_lock){state=s;return;}xSemaphoreTake(state_lock,portMAX_DELAY);state=s;xSemaphoreGive(state_lock);}
 static void error(const char *msg){pearl_state s=pearl_audio_state();snprintf(s.error,sizeof(s.error),"%s",msg);s.paused=true;publish(s);ESP_LOGW("player","%s",msg);}
-static esp_err_t cs_write(uint32_t r,uint8_t v){uint8_t b[]={r>>16,r>>8,r,0,v};return i2c_master_write_to_device(I2C_NUM_0,cs_addr,b,sizeof(b),pdMS_TO_TICKS(60));}
-static esp_err_t cs_read(uint32_t r,uint8_t *v){uint8_t b[]={r>>16,r>>8,r,0};return i2c_master_write_read_device(I2C_NUM_0,cs_addr,b,sizeof(b),v,1,pdMS_TO_TICKS(60));}
+static esp_err_t cs_write(uint32_t r,uint8_t v){
+    uint8_t b[]={r>>16,r>>8,r,0,v};
+    return i2c_master_transmit(cs_device,b,sizeof(b),60);
+}
+static esp_err_t cs_read(uint32_t r,uint8_t *v){
+    uint8_t b[]={r>>16,r>>8,r,0};
+    return i2c_master_transmit_receive(cs_device,b,sizeof(b),v,1,60);
+}
 static esp_err_t dac_init(void){
+    i2c_master_bus_handle_t bus;
+    esp_err_t result=i2c_master_get_bus_handle(I2C_NUM_0,&bus);
+    if(result!=ESP_OK)return result;
     gpio_set_direction(41,GPIO_MODE_OUTPUT);gpio_set_level(41,0);vTaskDelay(pdMS_TO_TICKS(5));gpio_set_level(41,1);vTaskDelay(pdMS_TO_TICKS(5));
-    for(int a=0x30;a<=0x33;a++){cs_addr=a;uint8_t id[3]={0};if(cs_read(0x10000,&id[0])==ESP_OK && cs_read(0x10001,&id[1])==ESP_OK && cs_read(0x10002,&id[2])==ESP_OK){
-        ESP_LOGW("player","DAC address=%02x ID=%02x%02x%02x",a,id[0],id[1],id[2]);if(id[0]==0x43 && id[1]==0x13 && (id[2]&0xf0)==0x10)break;
-    }cs_addr=-1;}
-    if(cs_addr<0){
+    i2c_device_config_t config={.dev_addr_length=I2C_ADDR_BIT_LEN_7,.scl_speed_hz=200000};
+    for(unsigned addr=0x30;addr<=0x33;addr++){
+        config.device_address=addr;
+        result=i2c_master_bus_add_device(bus,&config,&cs_device);
+        if(result!=ESP_OK)return result;
+        uint8_t id[3]={0};
+        if(cs_read(0x10000,&id[0])==ESP_OK&&cs_read(0x10001,&id[1])==ESP_OK&&cs_read(0x10002,&id[2])==ESP_OK){
+            ESP_LOGW("player","DAC address=%02x ID=%02x%02x%02x",addr,id[0],id[1],id[2]);
+            if(id[0]==0x43&&id[1]==0x13&&(id[2]&0xf0)==0x10)break;
+        }
+        result=i2c_master_bus_rm_device(cs_device);
+        if(result!=ESP_OK)return result;
+        cs_device=NULL;
+    }
+    if(!cs_device){
         // PCM5102 variant has no I2C control port. Its active-low mute is GPIO48.
         if(CONFIG_PEARL_BUTTON_DOWN==48){return ESP_ERR_NOT_FOUND;} // Don't drive a possible button as output.
         gpio_set_direction(48,GPIO_MODE_OUTPUT);gpio_set_level(48,0);
@@ -372,11 +392,11 @@ static void task(void *arg){
     preferences_running=true;
     if(xTaskCreate(preference_task,"preferences",6144,NULL,1,NULL)!=pdPASS)preferences_running=false;
     esp_err_t e=dac_init();if(e){error("Audio hardware not ready. Check the board variant.");goto stopped;}
-    i2s_chan_config_t cfg=I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0,I2S_ROLE_MASTER);cfg.dma_desc_num=8;cfg.dma_frame_num=511;cfg.auto_clear=true;
+    i2s_chan_config_t cfg=I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0,I2S_ROLE_MASTER);cfg.dma_desc_num=8;cfg.dma_frame_num=511;cfg.auto_clear_after_cb=true;
     e=i2s_new_channel(&cfg,&tx,NULL);if(e){error("Can't initialize audio output");goto stopped;}
     i2s_std_config_t std={.clk_cfg=I2S_STD_CLK_DEFAULT_CONFIG(48000),.slot_cfg=I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT,I2S_SLOT_MODE_STEREO),.gpio_cfg={.mclk=I2S_GPIO_UNUSED,.bclk=40,.ws=38,.dout=39,.din=I2S_GPIO_UNUSED}};
     e=i2s_channel_init_std_mode(tx,&std);if(e||i2s_channel_enable(tx)){error("Can't start audio output");goto stopped;}
-    if(cs_addr<0)gpio_set_level(48,1);
+    if(!cs_device)gpio_set_level(48,1);
     {pearl_state s=pearl_audio_state();s.ready=true;publish(s);}
     while(!stopping){
         command c;if(xQueueReceive(commands,&c,pdMS_TO_TICKS(20))==pdTRUE)command_apply(c);
@@ -404,7 +424,12 @@ stopped:
     close_mp3(&mp3);
     stopping=true;
     if(tx){i2s_channel_disable(tx);i2s_del_channel(tx);tx=NULL;}
-    if(cs_addr>=0){cs_write(0x90003,0xef);vTaskDelay(pdMS_TO_TICKS(20));cs_write(0x20000,0xfe);gpio_set_level(41,0);}else if(CONFIG_PEARL_BUTTON_DOWN!=48)gpio_set_level(48,0);
+    if(cs_device){
+        cs_write(0x90003,0xef);vTaskDelay(pdMS_TO_TICKS(20));cs_write(0x20000,0xfe);gpio_set_level(41,0);
+        esp_err_t result=i2c_master_bus_rm_device(cs_device);
+        if(result!=ESP_OK)ESP_LOGW("player","DAC bus detach failed: %s",esp_err_to_name(result));
+        cs_device=NULL;
+    }else if(CONFIG_PEARL_BUTTON_DOWN!=48)gpio_set_level(48,0);
     if(!detached){save();}
     while(atomic_load(&preferences_running))vTaskDelay(pdMS_TO_TICKS(10));
     if(prefs_open){nvs_close(prefs);prefs_open=false;}

@@ -8,7 +8,7 @@
 #include "freertos/task.h"
 #include <stdatomic.h>
 #include "driver/gpio.h"
-#include "driver/i2c.h"
+#include "driver/i2c_master.h"
 #include "driver/spi_master.h"
 #include "esp_timer.h"
 #include "esp_lcd_panel_io.h"
@@ -549,7 +549,7 @@ void app_main(void)
     // A held power button can also accompany a power-on/USB reset.
     rtc_gpio_deinit(CONFIG_PEARL_BUTTON_UP);
     gpio_set_direction(CONFIG_PEARL_BUTTON_UP,GPIO_MODE_INPUT);gpio_pullup_en(CONFIG_PEARL_BUTTON_UP);
-    bool button_wake=esp_sleep_get_wakeup_cause()==ESP_SLEEP_WAKEUP_EXT0 ||
+    bool button_wake=(esp_sleep_get_wakeup_causes() & (1u << ESP_SLEEP_WAKEUP_EXT0)) != 0 ||
                      !gpio_get_level(CONFIG_PEARL_BUTTON_UP);
     int64_t wake_started=esp_timer_get_time();
     esp_timer_handle_t wake_monitor=NULL;
@@ -653,29 +653,22 @@ void app_main(void)
     esp_err_t nvs_err=nvs_flash_init();
     if(nvs_err!=ESP_OK)ESP_LOGW("pearl","Preferences unavailable: %s",esp_err_to_name(nvs_err));
 
-#if EXAMPLE_USE_TOUCH
-    ESP_LOGI(TAG, "Initialize I2C bus");
-    const i2c_config_t i2c_conf = {
-        .mode = I2C_MODE_MASTER,
+    const i2c_master_bus_config_t i2c_conf = {
+        .i2c_port = TOUCH_HOST,
         .sda_io_num = EXAMPLE_PIN_NUM_TOUCH_SDA,
-        .sda_pullup_en = GPIO_PULLUP_ENABLE,
         .scl_io_num = EXAMPLE_PIN_NUM_TOUCH_SCL,
-        .scl_pullup_en = GPIO_PULLUP_ENABLE,
-        .master.clk_speed = 200 * 1000,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
     };
-    ESP_ERROR_CHECK(i2c_param_config(TOUCH_HOST, &i2c_conf));
-    // 设置 I2C 超时时间
-    // Keep the driver timeout; 2 APB cycles is too short for touch/DAC transactions. // 0x02: 2ms
-    ESP_ERROR_CHECK(i2c_driver_install(TOUCH_HOST, i2c_conf.mode, 0, 0, 0));
+    i2c_master_bus_handle_t i2c_bus;
+    ESP_ERROR_CHECK(i2c_new_master_bus(&i2c_conf, &i2c_bus));
 
-    // Scan I2C devices
-    // No full bus scan on the critical startup path.
-
+#if EXAMPLE_USE_TOUCH
     esp_lcd_panel_io_handle_t tp_io_handle = NULL;
-    // const esp_lcd_panel_io_i2c_config_t tp_io_config = ESP_LCD_TOUCH_IO_I2C_CST820_CONFIG();
-    const esp_lcd_panel_io_i2c_config_t tp_io_config = TOUCH_IO_I2C_CONFIG();
-    // Attach the TOUCH to the I2C bus
-    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c((esp_lcd_i2c_bus_handle_t)TOUCH_HOST, &tp_io_config, &tp_io_handle));
+    esp_lcd_panel_io_i2c_config_t tp_io_config = TOUCH_IO_I2C_CONFIG();
+    tp_io_config.scl_speed_hz = 200000;
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_i2c(i2c_bus, &tp_io_config, &tp_io_handle));
 
     const esp_lcd_touch_config_t tp_cfg = {
         .x_max = EXAMPLE_LCD_H_RES,

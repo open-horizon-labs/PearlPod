@@ -46,7 +46,7 @@ cc -Wall -Wextra -Werror -fsanitize=address,undefined -I main tests/test_media.c
 managed_temp=$(mktemp -d)
 managed_crypto=-lcrypto
 if [ "$(uname -s)" = Darwin ]; then managed_crypto=; fi
-cc -Wall -Wextra -Werror -Wno-deprecated-declarations -fsanitize=address,undefined -DPEARL_MANAGED_HOST "-DPEARL_MANAGED_MUSIC_ROOT=\"$managed_temp/music\"" -I tests/managed_host -I main -I "$IDF_PATH/components/json/cJSON" tests/managed_host/check.c main/managed.c main/library.c main/metadata.c main/playlist.c "$shared/device_input/device_input.c" $media_link -lm $managed_crypto -o "$managed_temp/check"
+cc -Wall -Wextra -Werror -Wno-deprecated-declarations -fsanitize=address,undefined -DPEARL_MANAGED_HOST "-DPEARL_MANAGED_MUSIC_ROOT=\"$managed_temp/music\"" -I tests/managed_host -I main -I "$cjson_source" tests/managed_host/check.c main/managed.c main/library.c main/metadata.c main/playlist.c "$shared/device_input/device_input.c" $media_link -lm $managed_crypto -o "$managed_temp/check"
 python3 tests/test_managed.py --removal "$managed_temp"
 rm -r "$managed_temp"
 
