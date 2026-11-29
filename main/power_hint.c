@@ -10,7 +10,7 @@ void pearl_power_hint_hide(void){
     if(expiry)lv_timer_pause(expiry);
 }
 static void dismiss(lv_event_t *event){(void)event;pearl_power_hint_hide();}
-static void show(bool held,unsigned percent,bool waking){
+static void show(bool held,unsigned percent,bool waking,bool release_plus){
     if(power_progress&&held&&power_waking==waking){
         lv_bar_set_value(bar,percent>100?100:percent,LV_ANIM_OFF);
         return;
@@ -44,19 +44,21 @@ static void show(bool held,unsigned percent,bool waking){
     lv_obj_set_size(panel,288,instruction_only?44:104);
     lv_obj_align(panel,LV_ALIGN_CENTER,0,instruction_only?145:0);
     lv_label_set_text_static(label,waking?(held?"Keep holding\nto turn on":"Hold - to turn on"):
-                         held?"Hold both buttons\nto turn off":"Hold both to turn off");
+                         held?"Hold both buttons\nto turn off":
+                         release_plus?"Release + to stay on":"Hold both to turn off");
     lv_obj_align(label,instruction_only?LV_ALIGN_CENTER:LV_ALIGN_TOP_MID,0,instruction_only?0:13);
     if(instruction_only)lv_obj_add_flag(bar,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_clear_flag(bar,LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(panel,LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(panel);
     lv_bar_set_value(bar,percent>100?100:percent,LV_ANIM_OFF);
-    if(held||waking)lv_timer_pause(expiry);
+    if(held||waking||release_plus)lv_timer_pause(expiry);
     else{lv_timer_reset(expiry);lv_timer_resume(expiry);}
 }
 
-void pearl_power_hint_update(bool held,unsigned percent){show(held,percent,false);}
-void pearl_power_hint_wake(bool held,unsigned percent){show(held,percent,true);}
+void pearl_power_hint_update(bool held,unsigned percent){show(held,percent,false,false);}
+void pearl_power_hint_plus_limit(void){show(false,0,false,true);}
+void pearl_power_hint_wake(bool held,unsigned percent){show(held,percent,true,false);}
 
 static lv_obj_t *volume_panel,*volume_bar,*volume_value,*volume_plus,*volume_minus;
 static lv_timer_t *volume_expiry;

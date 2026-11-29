@@ -1,6 +1,6 @@
 #include "buttons.h"
 
-enum { DEBOUNCE_MS = 35, REPEAT_START_MS = 420, REPEAT_STEP_MS = 140 };
+enum { DEBOUNCE_MS = 35, REPEAT_START_MS = 420, REPEAT_STEP_MS = 140, PLUS_HOLD_LIMIT_MS = 900 };
 
 pearl_button_action pearl_buttons_update(pearl_buttons *b, bool minus, bool plus, uint32_t now)
 {
@@ -8,7 +8,10 @@ pearl_button_action pearl_buttons_update(pearl_buttons *b, bool minus, bool plus
     device_button_update(&b->minus, minus, now, DEBOUNCE_MS, REPEAT_START_MS);
     device_button_update(&b->plus, plus, now, DEBOUNCE_MS, REPEAT_START_MS);
 
-    if (!b->chord_consumed && minus && plus && b->minus.pressed && b->plus.pressed) {
+    // The board's independent power switch cuts the regulator after a long + hold.
+    // Stop repeating and leave enough time to release it. A chord must start early.
+    bool plus_limit = plus && b->plus.pressed && now - b->plus.pressed_at >= PLUS_HOLD_LIMIT_MS;
+    if (!b->chord_consumed && !plus_limit && minus && plus && b->minus.pressed && b->plus.pressed) {
         b->chord_consumed = b->chord_active = true;
         b->chord_at = now;
         b->repeat_direction = 0;
@@ -27,6 +30,10 @@ pearl_button_action pearl_buttons_update(pearl_buttons *b, bool minus, bool plus
             action.progress = action.shutdown ? 100 : elapsed * 100 / PEARL_SHUTDOWN_HOLD_MS;
             if (action.shutdown) b->chord_active = false;
         }
+        return action;
+    }
+    if (plus_limit) {
+        action.release_plus = true;
         return action;
     }
     // Give an incoming second button priority even while it is debouncing.

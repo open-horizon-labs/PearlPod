@@ -858,6 +858,7 @@ static void buttons_task(void *arg)
     pearl_buttons buttons={.minus={.armed=true},.plus={.armed=true}};
     uint32_t paused_since=esp_timer_get_time()/1000;bool was_playing=false;
     unsigned last_progress=101;
+    bool plus_warning=false;
     // Wait for the startup gesture to be released before accepting controls.
     while(!gpio_get_level(up)||!gpio_get_level(down))vTaskDelay(pdMS_TO_TICKS(20));
     while(1){
@@ -878,11 +879,13 @@ static void buttons_task(void *arg)
             last_progress=gesture.progress;
         }else if(!gesture.chord_active){
             last_progress=101;
-            if(gesture.show_help&&example_lvgl_lock(-1)){
-                pearl_power_hint_update(false,0);
+            if((gesture.show_help||(plus_warning&&!plus)||(gesture.release_plus&&!plus_warning))&&example_lvgl_lock(-1)){
+                if(gesture.release_plus)pearl_power_hint_plus_limit();
+                else pearl_power_hint_update(false,0);
                 example_lvgl_unlock();
             }
         }
+        plus_warning=gesture.release_plus;
         if(gesture.shutdown){
             if(example_lvgl_lock(-1)){
                 pearl_power_hint_hide();

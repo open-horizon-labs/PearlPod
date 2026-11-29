@@ -3,7 +3,7 @@
 #include <stdio.h>
 
 static void assert_idle(pearl_button_action action) {
-    assert(!action.volume_delta && !action.chord_active && !action.shutdown && !action.show_help);
+    assert(!action.volume_delta && !action.chord_active && !action.shutdown && !action.show_help && !action.release_plus);
 }
 
 static void test_volume(int direction) {
@@ -17,7 +17,7 @@ static void test_volume(int direction) {
     assert_idle(pearl_buttons_update(&b,minus,plus,235));
     assert_idle(pearl_buttons_update(&b,false,false,265));
     pearl_button_action action=pearl_buttons_update(&b,false,false,300);
-    assert(action.volume_delta==direction*2 && !action.show_help);
+    assert(action.volume_delta==direction*2 && !action.show_help && !action.release_plus);
 
     assert_idle(pearl_buttons_update(&b,minus,plus,400));
     assert_idle(pearl_buttons_update(&b,minus,plus,435));
@@ -31,7 +31,24 @@ static void test_volume(int direction) {
     assert_idle(pearl_buttons_update(&b,false,false,1100));
 }
 
+static void test_hardware_power_limit(void) {
+    pearl_buttons b = {.minus={.armed=true},.plus={.armed=true}};
+    assert_idle(pearl_buttons_update(&b,false,false,0));
+    assert_idle(pearl_buttons_update(&b,false,true,100));
+    assert_idle(pearl_buttons_update(&b,false,true,135));
+    assert(pearl_buttons_update(&b,false,true,555).volume_delta==2);
+    assert(pearl_buttons_update(&b,false,true,975).volume_delta==2);
+    pearl_button_action action=pearl_buttons_update(&b,false,true,1035);
+    assert(action.release_plus && !action.volume_delta && !action.shutdown);
+    assert(pearl_buttons_update(&b,true,true,1100).release_plus);
+    action=pearl_buttons_update(&b,true,true,1135);
+    assert(action.release_plus && !action.chord_active);
+    assert_idle(pearl_buttons_update(&b,false,false,1150));
+    assert(pearl_buttons_update(&b,false,false,1185).show_help);
+}
+
 int main(void) {
+    test_hardware_power_limit();
     test_volume(-1);
     test_volume(1);
 

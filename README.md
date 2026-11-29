@@ -66,11 +66,13 @@ On a book or episode’s **Now Playing** screen, tap the value under **Speed**. 
 | Gesture | Action |
 | --- | --- |
 | Tap **−** or **+** | Change volume one step |
-| Hold **−** or **+** while on | Change volume in repeated steps |
+| Hold **−** while on | Lower volume in repeated steps |
+| Hold **+** briefly while on | Raise volume in repeated steps. Release when prompted |
 | Hold **−** and **+** together for two seconds | Turn off |
-| Hold **−** when off | Turn on |
+| Hold **−** from firmware standby | Wake the player |
+| Hold **+** with the device fully powered off | Turn on. Release as soon as the display lights |
 
-The vertical volume meter highlights the button you pressed. After a single-button hold, a short prompt explains how to turn off. Holding both buttons shows a progress bar. Release either button early to cancel. When the player is off, tap **−** to see the wake prompt, then hold **−** until the bar fills.
+The vertical volume meter highlights the button you pressed. After a single-button hold, a short prompt explains how to turn off. Holding both buttons shows a progress bar. Release either button early to cancel. In standby, tap **−** to see the wake prompt, then hold **−** until the bar fills. The board has a separate hardware switch that cuts power after about three seconds on **+**. Start the two-button gesture with both buttons together so the firmware can save your place before that switch fires.
 
 The player starts paused. It returns to the saved listening position for a book or podcast episode and to the beginning of the selected track for music.
 
