@@ -43,7 +43,17 @@ int main(int argc,char **argv){assert(argc==2);lv_init();static lv_color_t draw[
  pearl_ui_battery_update(3800,true);
  assert(!lv_obj_has_flag(battery_usb,LV_OBJ_FLAG_HIDDEN)&&!lv_obj_has_flag(battery_gauge,LV_OBJ_FLAG_HIDDEN));
  snprintf(path,sizeof(path),"%s/battery-usb.ppm",argv[1]);capture(path);
- pearl_ui_battery_update(3800,false);assert(lv_obj_has_flag(battery_usb,LV_OBJ_FLAG_HIDDEN));
+ lv_obj_update_layout(lv_scr_act());
+ assert(lv_obj_get_x(battery)+lv_obj_get_width(battery)==442);
+ assert(lv_obj_get_y(battery)>lv_obj_get_y(volume_label)+lv_obj_get_height(volume_label));
+ page=0;render();lv_obj_update_layout(lv_scr_act());
+ assert(!lv_obj_has_flag(page_prev,LV_OBJ_FLAG_HIDDEN));
+ assert(lv_obj_get_x(battery)+lv_obj_get_width(battery)<lv_obj_get_x(page_prev));
+ snprintf(path,sizeof(path),"%s/battery-page-controls.ppm",argv[1]);capture(path);
+ lv_tick_inc(BATTERY_PEEK_MS+150);tick(NULL);
+ assert(lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
+ pearl_ui_battery_update(3790,true);render();assert(lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
+ pearl_ui_battery_update(3800,false);assert(lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
  pearl_ui_battery_update(0,true);assert(!lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN)&&lv_obj_has_flag(battery_gauge,LV_OBJ_FLAG_HIDDEN));
  pearl_ui_battery_update(0,false);assert(lv_obj_has_flag(battery,LV_OBJ_FLAG_HIDDEN));
  page=-4;render();snprintf(path,sizeof(path),"%s/library.ppm",argv[1]);capture(path);
