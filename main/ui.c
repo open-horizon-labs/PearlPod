@@ -69,20 +69,21 @@ typedef struct {uint8_t *pixels;unsigned generation;int slot;} art_result;
 static void render(void);
 static void show_battery(void){
     if(!battery)return;
-    if(!battery_peeking||!lib||page==-2||page==-9||power_asleep||shutting_down||(!battery_mv&&!battery_usb_host)){
+    bool show_gauge=battery_peeking&&battery_mv;
+    if(!lib||page==-2||page==-9||power_asleep||shutting_down||(!show_gauge&&!battery_usb_host)){
         lv_obj_add_flag(battery,LV_OBJ_FLAG_HIDDEN);
         return;
     }
-    int width=battery_mv?(battery_usb_host?84:42):36;
+    int width=show_gauge?(battery_usb_host?84:42):36;
     int right=lv_obj_has_flag(page_next,LV_OBJ_FLAG_HIDDEN)?442:290;
     lv_obj_set_width(battery,width);
     lv_obj_set_x(battery,right-width);
     if(battery_usb_host){
-        lv_obj_set_x(battery_usb,battery_mv?48:0);
+        lv_obj_set_x(battery_usb,show_gauge?48:0);
         lv_obj_set_style_text_color(battery_usb,lv_color_hex(cream),0);
         lv_obj_clear_flag(battery_usb,LV_OBJ_FLAG_HIDDEN);
     }else lv_obj_add_flag(battery_usb,LV_OBJ_FLAG_HIDDEN);
-    if(battery_mv)lv_obj_clear_flag(battery_gauge,LV_OBJ_FLAG_HIDDEN);
+    if(show_gauge)lv_obj_clear_flag(battery_gauge,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(battery_gauge,LV_OBJ_FLAG_HIDDEN);
     unsigned bars=1+(battery_mv>3600)+(battery_mv>=3750)+(battery_mv>=3950);
     lv_color_t color=lv_color_hex(battery_mv<=3600?yellow:teal);
