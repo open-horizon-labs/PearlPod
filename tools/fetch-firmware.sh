@@ -2,7 +2,7 @@
 # Download public release assets; verify before replacing local firmware.
 set -eu
 cd "$(dirname "$0")/.."
-release_tag=${1:-v0.3.3}
+release_tag=${1:-v0.4.0}
 command -v gh >/dev/null || { echo 'Install GitHub CLI to download from open-horizon-labs/pearlpod-releases.' >&2; exit 1; }
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT HUP INT TERM
