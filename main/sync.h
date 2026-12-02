@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include "sync_progress.h"
+#define PEARL_PLEX_PREFIX_SIZE 33
 #ifdef PEARL_UI_HOST
 static inline void pearl_sync_start(void) {}
 static bool host_sync_busy;
@@ -24,4 +25,6 @@ void pearl_sync_trace(char *out,unsigned size);
 bool pearl_sync_probe_start(const char *url);
 bool pearl_sync_source(const char *url);
 bool pearl_sync_account(const char *settings);
+bool pearl_sync_prefix_read(char prefix[PEARL_PLEX_PREFIX_SIZE]);
+bool pearl_sync_prefix_write(const char *prefix);
 #endif

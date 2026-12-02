@@ -10,6 +10,8 @@
 #include "freertos/task.h"
 #include "player.h"
 #include "sync.h"
+#include "cJSON.h"
+#include <string.h>
 #include "power.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,6 +73,44 @@ static esp_err_t diagnostics(httpd_req_t *r) {
   free(json);
   return result;
 }
+/* A listener's library selection can only change in the WiFi setup session. */
+static esp_err_t prefix_setting(httpd_req_t *r) {
+  if(!pearl_network_snapshot().setup)
+    return httpd_resp_send_err(r,HTTPD_403_FORBIDDEN,"Open WiFi setup on PearlPod first.");
+  if(r->method==HTTP_GET){
+    char prefix[PEARL_PLEX_PREFIX_SIZE],json[PEARL_PLEX_PREFIX_SIZE+16];
+    if(!pearl_sync_prefix_read(prefix))
+      return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Could not read the Plex prefix.");
+    snprintf(json,sizeof(json),"{\"prefix\":\"%s\"}",prefix);
+    httpd_resp_set_type(r,"application/json");
+    httpd_resp_set_hdr(r,"Cache-Control","no-store");
+    return httpd_resp_sendstr(r,json);
+  }
+
+  char type[32],body[96]={0};
+  if(httpd_req_get_hdr_value_str(r,"Content-Type",type,sizeof(type))!=ESP_OK||
+     strcmp(type,"application/json")||!r->content_len||r->content_len>=sizeof(body))
+    return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Invalid Plex prefix request.");
+  size_t used=0;
+  while(used<r->content_len){
+    int n=httpd_req_recv(r,body+used,r->content_len-used);
+    if(n<=0)return ESP_FAIL;
+    used+=n;
+  }
+  cJSON *value=cJSON_ParseWithOpts(body,NULL,true);
+  const cJSON *prefix=cJSON_GetObjectItemCaseSensitive(value,"prefix");
+  bool saved=cJSON_IsString(prefix)&&pearl_sync_prefix_write(prefix->valuestring);
+  cJSON_Delete(value);
+  if(!saved)return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,
+      "Use up to 32 letters, numbers, spaces, dashes or underscores ending in a colon, or leave it blank. Stop sync before changing it.");
+  return httpd_resp_sendstr(r,"Plex prefix saved.");
+}
+static void register_setup_routes(httpd_handle_t server) {
+  const httpd_uri_t get={.uri="/plex-prefix",.method=HTTP_GET,.handler=prefix_setting};
+  const httpd_uri_t post={.uri="/plex-prefix",.method=HTTP_POST,.handler=prefix_setting};
+  (void)httpd_register_uri_handler(server,&get);
+  (void)httpd_register_uri_handler(server,&post);
+}
 void pearl_network_init(void) {
  const device_wifi_config config={
  .ap_prefix="PearlPod", .nvs_namespace="pearl_wifi", .import_path="/sdcard/wifi.toml",
@@ -79,12 +119,12 @@ void pearl_network_init(void) {
  .connected_message="Connected. Your music stays offline.",
  .unavailable_message="WiFi unavailable or memory low. Music remains available.",
  .busy_message="WiFi busy saving original. Try again shortly.",
- .diagnostics=diagnostics,.busy=pearl_sync_busy,
+ .diagnostics=diagnostics,.register_routes=register_setup_routes,.busy=pearl_sync_busy,
  .setup_seconds=CONFIG_PEARL_WIFI_SETUP_SEC,.diagnostic_seconds=CONFIG_PEARL_WIFI_DIAGNOSTIC_SEC,
  .shutdown_wait_ms=5000,.setup_reconnect_ms=0,.configure_state_retries=0,
  .max_attempts=5,.retry_profile=WIFI_STATION_RETRY_READER,.station_options=WIFI_STATION_READER_OPTIONS,
  .empty_connect_setup=false,.connected_hidden_selection=false,.saved_hidden_fallback=true,
- .extended_snapshot=false,.max_uri_handlers=9
+ .extended_snapshot=false,.max_uri_handlers=11
  };
  (void)device_wifi_init(&config);
 }

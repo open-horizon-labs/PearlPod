@@ -80,7 +80,8 @@ static const char *messages[] = {
  "Sync cancelled\nYour existing music is safe.",
  "Connection lost\nCheck WiFi, then try again. Your existing music is safe.",
  "Sync timed out\nCheck the library computer, then try again. Your existing music is safe.",
- "Card is busy\nWait for the card operation to finish, then try again."
+ "Card is busy\nWait for the card operation to finish, then try again.",
+ "Plex prefix unavailable\nCheck the prefix in WiFi setup and on the library computer."
 };
 pearl_sync_view pearl_sync_snapshot(void) {
   pearl_sync_view view={.busy=atomic_load(&busy)};
@@ -156,6 +157,33 @@ bool pearl_sync_source(const char *url) {
   nvs_close(h);
   return e == ESP_OK;
 }
+static bool prefix_valid(const char *prefix) {
+  const char *letters="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  size_t n=strlen(prefix);
+  if(!n)return true;
+  if(n<2||n>=PEARL_PLEX_PREFIX_SIZE||prefix[n-1]!=':'||!strchr(letters,prefix[0]))return false;
+  return strspn(prefix,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _-")==n-1;
+}
+bool pearl_sync_prefix_read(char prefix[PEARL_PLEX_PREFIX_SIZE]) {
+  prefix[0]=0;
+  nvs_handle_t h;
+  esp_err_t result=nvs_open("pearl_sync",NVS_READONLY,&h);
+  if(result==ESP_ERR_NVS_NOT_FOUND)return true;
+  if(result!=ESP_OK)return false;
+  size_t bytes=PEARL_PLEX_PREFIX_SIZE;
+  result=nvs_get_str(h,"plex_prefix",prefix,&bytes);
+  nvs_close(h);
+  return result==ESP_ERR_NVS_NOT_FOUND||(result==ESP_OK&&prefix_valid(prefix));
+}
+bool pearl_sync_prefix_write(const char *prefix) {
+  if(!prefix_valid(prefix)||pearl_sync_busy())return false;
+  nvs_handle_t h;
+  if(nvs_open("pearl_sync",NVS_READWRITE,&h)!=ESP_OK)return false;
+  esp_err_t result=nvs_set_str(h,"plex_prefix",prefix);
+  if(result==ESP_OK)result=nvs_commit(h);
+  nvs_close(h);
+  return result==ESP_OK;
+}
 bool pearl_sync_account(const char *settings) {
   if(pearl_sync_busy())return false;
   sync_account account={0};
@@ -230,6 +258,7 @@ static void task(void *arg) {
   bool ftp = false, dns = false, success = false, card_full = false, audio_released=false, refresh_library=true, index_invalidated=false;
   int failure=6;
   sync_account account={0};
+  char prefix[PEARL_PLEX_PREFIX_SIZE];
   int64_t session_start=esp_timer_get_time();
   stage = 1;
   unsigned audio_before=heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
@@ -301,9 +330,10 @@ static void task(void *arg) {
   if (!url[0]) { failure=10; goto done; }
   ESP_LOGW("sync","Selected library %s",url);
 
-  if(!probe_url[0]) {
+  if(!probe_url[0]&&!pearl_sync_prefix_read(prefix)){failure=17;goto done;}
+  if(!probe_url[0]&&(!prefix[0]||account.key[0])) {
     stage=3;universal_pull=true;
-    char error_detail[160];pearl_pull_result pull=pearl_media_pull(url,"/sdcard/music",account.key[0]?account.key:NULL,pull_cancelled,pull_progress,error_detail,sizeof(error_detail));
+    char error_detail[160];pearl_pull_result pull=pearl_media_pull(url,"/sdcard/music",account.key[0]?account.key:NULL,prefix,pull_cancelled,pull_progress,error_detail,sizeof(error_detail));
     taskENTER_CRITICAL(&progress_lock);memcpy(pull_error,error_detail,sizeof(pull_error));taskEXIT_CRITICAL(&progress_lock);
     if(pull==PEARL_PULL_OK){success=true;refresh_library=true;goto done;}
     if(pull!=PEARL_PULL_UNSUPPORTED){failure=6;goto done;}
@@ -332,9 +362,9 @@ static void task(void *arg) {
   if (used && url[used - 1] == '/')
     url[--used] = 0;
 
-  if (used + 5 >= sizeof(url))
-    goto done;
-  strcat(url, "/sync");
+  const char *route=!probe_url[0]&&prefix[0]?"/music-sync":"/sync";
+  if (used + strlen(route) >= sizeof(url))goto done;
+  strcat(url,route);
 
   esp_http_client_config_t cfg = {.url = url,
                                   .timeout_ms = 5000,
@@ -357,6 +387,9 @@ static void task(void *arg) {
            (unsigned long long)available);
   esp_http_client_set_method(client, HTTP_METHOD_POST);
   esp_http_client_set_header(client, "Content-Type", "application/json");
+  if(!probe_url[0]&&prefix[0]&&esp_http_client_set_header(client,"X-PearlPod-Plex-Prefix",prefix)!=ESP_OK){
+    esp_http_client_cleanup(client);goto done;
+  }
   esp_http_client_set_post_field(client, body, strlen(body));
 
   int64_t trigger_start=esp_timer_get_time();
@@ -366,7 +399,7 @@ static void task(void *arg) {
   esp_http_client_cleanup(client);
 
   if (result != ESP_OK || status != 202) {
-    failure=status==503?11:status==409?12:6; goto done;
+    failure=status==503?11:status==409?12:(!probe_url[0]&&prefix[0]&&(status==404||status==422))?17:6; goto done;
   }
 
   stage = 3;

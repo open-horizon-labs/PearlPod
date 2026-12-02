@@ -24,6 +24,7 @@ typedef struct {
  char url[PULL_URL],range[96],etag[128],expected[65];
  const char *root;
  const char *authorization;
+ const char *prefix;
  bool owned_path;
  bool (*cancelled)(void);
  void (*report)(const pearl_transfer_info *);
@@ -40,6 +41,9 @@ static bool open_http(void *arg,uint32_t offset,const char *if_range,media_trans
  if(t->authorization)cfg.crt_bundle_attach=esp_crt_bundle_attach;
  t->client=esp_http_client_init(&cfg);if(!t->client)return false;
  if(t->authorization&&esp_http_client_set_header(t->client,"Authorization",t->authorization)!=ESP_OK){
+  esp_http_client_cleanup(t->client);t->client=NULL;return false;
+ }
+ if(t->prefix&&esp_http_client_set_header(t->client,"X-PearlPod-Plex-Prefix",t->prefix)!=ESP_OK){
   esp_http_client_cleanup(t->client);t->client=NULL;return false;
  }
  esp_http_client_set_header(t->client,"Accept-Encoding","identity");
@@ -94,7 +98,7 @@ static bool object(transfer *t,const char *base,const char *revision,const char 
  if(!ownership(t->root,path,true))return false;
  t->info.completed_bytes+=bytes;t->info.file_bytes=0;return true;
 }
-pearl_pull_result pearl_media_pull(const char *base,const char *root,const char *key,bool (*cancelled)(void),void (*progress)(const pearl_transfer_info *),char *error,unsigned error_bytes){
+pearl_pull_result pearl_media_pull(const char *base,const char *root,const char *key,const char *prefix,bool (*cancelled)(void),void (*progress)(const pearl_transfer_info *),char *error,unsigned error_bytes){
  transfer t={.root=root,.cancelled=cancelled,.report=progress};media_transfer_response response;media_catalog *catalog=NULL;char *json=NULL;void *buffer=NULL;pearl_pull_result result=PEARL_PULL_FAILED;
  char *authorization=NULL;
  if(error_bytes)error[0]=0;
@@ -105,10 +109,16 @@ pearl_pull_result pearl_media_pull(const char *base,const char *root,const char 
   snprintf(authorization,length,"Bearer %s",key);
   t.authorization=authorization;
  }
- const char *catalog_path=key?"listener/catalog?device=pearlpod":"catalog?device=pearlpod&scope=music";
+ bool selected=key&&prefix&&prefix[0];
+ const char *catalog_path=selected?"listener/plex-catalog?device=pearlpod":key?"listener/catalog?device=pearlpod":"catalog?device=pearlpod&scope=music";
+ if(selected)t.prefix=prefix;
  if(snprintf(t.url,sizeof(t.url),"%s/media-library/v1/%s",base,catalog_path)>=(int)sizeof(t.url))goto done;
  if(!open_http(&t,0,NULL,&response))goto done;
  if(response.status==404&&!key){result=PEARL_PULL_UNSUPPORTED;goto done;}
+ if(selected&&(response.status==404||response.status==422)){
+  if(error_bytes)snprintf(error,error_bytes,"Plex prefix unavailable. Check WiFi setup and the library computer.");
+  goto done;
+ }
  if(key&&(response.status==401||response.status==403||response.status==404)){
   if(error_bytes)snprintf(error,error_bytes,"%s",response.status==404?"This library server does not support account sync.":"Check the Audiobookshelf account key and download access.");
   goto done;
@@ -119,7 +129,7 @@ pearl_pull_result pearl_media_pull(const char *base,const char *root,const char 
  size_t used=0;while(used<MEDIA_LIBRARY_JSON_BYTES&&!canceled(&t)){int n=read_http(&t,json+used,MEDIA_LIBRARY_JSON_BYTES-used);if(n<0)goto done;if(!n)break;used+=(unsigned)n;vTaskDelay(1);}
  if(canceled(&t)){result=PEARL_PULL_CANCELED;goto done;}
  if(!complete_http(&t)||!used)goto done;
- json[used]=0;close_http(&t);
+ json[used]=0;close_http(&t);t.prefix=NULL;
  catalog=media_library_parse(json,used);if(!catalog){if(error_bytes)snprintf(error,error_bytes,"Invalid library catalog. Existing music is safe.");goto done;}
  buffer=malloc(16384);if(!buffer)goto done;
  for(unsigned n=0;n<catalog->item_count;n++){const media_item *item=&catalog->items[n];const media_representation *r=media_item_representation(item,"mp3");if(!r){if(error_bytes)snprintf(error,error_bytes,"This item needs MP3 preparation for PearlPod");goto done;}for(unsigned p=0;p<r->count;p++)t.info.total_bytes+=r->segments[p].bytes;if(item->has_artwork)t.info.total_bytes+=item->artwork.bytes;}
